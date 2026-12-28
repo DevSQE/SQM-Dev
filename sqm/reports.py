@@ -88,7 +88,10 @@ def build_report(data, flt, S, today, kind, notes=None, ref=None):
     conc = [f"Overall PPM for {per['from_']} to {per['to']} is " + ("not available (no receiving data)" if ppm is None else f"{n0(ppm)} against a target of {S['ppmTarget']} ({'target met' if ppm <= S['ppmTarget'] else 'target missed'}).")]
     lr = "n/a" if lm["lotRej"] is None else "%.1f%%" % lm["lotRej"]
     conc.append(f"Lot rejection is {lr} ({lm['rej']} rejected, {lm['aod']} AOD of {lm['lots']} lots). {cs['open']} 8D case(s) open, {cs['overdue']} overdue.")
-    conc.append(f"{len(hi)} high-risk supplier(s): {', '.join(r['name'] for r in hi)}." if hi else "No supplier is currently classified as high risk.")
+    top = sorted(hi, key=lambda r: (-r["overdue"], 999 if r["score"] is None else r["score"], -(r["ppm"] or 0), -r["open"], -r["defQty"], r["name"]))[:5]
+    names = ", ".join(r["name"] + (f" ({r['overdue']} overdue)" if r["overdue"] else "") for r in top)
+    order = " Top 5 (most overdue 8D first, then lowest score)" if len(hi) > 5 else ""
+    conc.append(f"{len(hi)} high-risk supplier(s).{order}{':' if order else ' Names:'} {names}." if hi else "No supplier is currently classified as high risk.")
     reds = [a for a in al if a["sev"] == "red"]
     if reds:
         conc.append(f"{len(reds)} red alert(s) need SQE action.")

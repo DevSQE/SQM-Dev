@@ -1,6 +1,6 @@
 """Excel import (with photo extraction), import template and exports (Excel + PDF)."""
 from __future__ import annotations
-import io, re, threading, zipfile, datetime as dt
+import io, os, re, threading, zipfile, datetime as dt
 from . import core as Q, scar_form
 
 HIDE_RE = re.compile(r"^\s*[-\u2022*\u2013]?\s*(demand|tti['\u2019]?s?\s*capa|on the way|tti stock|supplier stock)\b", re.I)
@@ -213,20 +213,40 @@ def pdf_page_image(data, index, scale=1.6):
         return doc[index].render(scale=scale).to_pil()
 
 
+_CJK_FILE = "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"  # installed from packages.txt
+_WIDE = re.compile("[^\x00-\xff\u2013-\u2022\u20ac]+")  # characters that Helvetica cannot draw
+
+
+def _cjk_font():
+    """Name of a font with Chinese (and Vietnamese) characters, registered once."""
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+    if os.path.exists(_CJK_FILE):
+        if "CJK" not in pdfmetrics.getRegisteredFontNames():
+            pdfmetrics.registerFont(TTFont("CJK", _CJK_FILE, subfontIndex=0))
+        return "CJK"
+    pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))  # not embedded: relies on the PDF reader
+    return "STSong-Light"
+
+
 def report_pdf(R):
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib import colors
     from reportlab.lib.styles import getSampleStyleSheet
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
     st = getSampleStyleSheet()
+    cjk = _cjk_font()
+    cell_style = st["BodyText"].clone("cell", fontSize=7, leading=8.5, spaceBefore=0)  # same size as the other table cells
+    mark = lambda s: _WIDE.sub(lambda m: f'<font name="{cjk}">{m.group()}</font>', _esc(s))
     b = io.BytesIO()
     doc = SimpleDocTemplate(b, pagesize=landscape(A4), leftMargin=24, rightMargin=24, topMargin=24, bottomMargin=24)
     el = [Paragraph(R["title"], st["Title"]), Paragraph(f"Period: {R['per']['from_']} to {R['per']['to']}" + ("  |  SAMPLE DATA - not real" if R["sample"] else ""), st["Normal"]), Spacer(1, 8)]
     el.append(Paragraph("Conclusions (computed from the data)", st["Heading3"]))
     for c in R["conclusions"]:
-        el.append(Paragraph("&bull; " + _esc(c), st["Normal"]))
+        el.append(Paragraph("&bull; " + mark(c), st["Normal"]))
     if R["comment"]:
-        el += [Spacer(1, 6), Paragraph("Management comment", st["Heading3"]), Paragraph(_esc(R["comment"]), st["Normal"])]
+        el += [Spacer(1, 6), Paragraph("Management comment", st["Heading3"]), Paragraph(mark(R["comment"]), st["Normal"])]
     for s in R["sections"]:
         el += [Spacer(1, 8), Paragraph(_esc(s["title"]), st["Heading3"])]
         if s.get("kpis"):
@@ -237,9 +257,10 @@ def report_pdf(R):
             ln = s["line"]
             el.append(Paragraph("; ".join(f"{a}: {'-' if v is None else v}" for a, v in zip(ln["labels"], ln["values"])) + f"  (target {ln['target']})", st["Normal"]))
         if s.get("table") and s["table"]["rows"]:
-            data = [s["table"]["head"]] + [[Paragraph(_esc(str(v)), st["BodyText"]) if len(str(v)) > 28 else str(v) for v in r] for r in s["table"]["rows"]]
+            data = [s["table"]["head"]] + [[Paragraph(mark(v), cell_style) if len(str(v)) > 28 else str(v) for v in r] for r in s["table"]["rows"]]
             t = Table(data, repeatRows=1)
-            t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.3, colors.grey), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1F3A5F")), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white), ("FONTSIZE", (0, 0), (-1, -1), 7), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+            t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.3, colors.grey), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1F3A5F")), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white), ("FONTSIZE", (0, 0), (-1, -1), 7), ("VALIGN", (0, 0), (-1, -1), "TOP")]
+                                  + [("FONTNAME", (x, y), (x, y), cjk) for y, r in enumerate(data) for x, v in enumerate(r) if isinstance(v, str) and _WIDE.search(v)]))
             el.append(t)
     doc.build(el)
     return b.getvalue()

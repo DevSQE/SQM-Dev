@@ -1,6 +1,7 @@
 """Run:  python tests/test_core.py   (or pytest)"""
 import sys, os, io
 import datetime as dt
+import importlib.util
 import openpyxl
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sqm import core as Q, reports as RP, excel_io as X, scar_form
@@ -91,6 +92,17 @@ def test_reports_and_exports():
     rows, cs = Q.supplier_rows(F), Q.case_stats(F)
     b = X.export_full_excel(F, rows, cs, Q.alerts(F, rows, cs), Q.insights(F), {}, True)
     assert b[:2] == b"PK" and X.template_bytes()[:2] == b"PK"
+
+
+def test_pdf_chinese_and_short_conclusions():
+    d = Q.make_sample(T)
+    d["suppliers"][0]["name"] = "廣州華元機械"
+    R = RP.build_report(d, dict(Q.DEF_FILTER), S, T, "monthly")
+    import pypdf
+    text = "".join(p.extract_text() for p in pypdf.PdfReader(io.BytesIO(X.report_pdf(R))).pages) if importlib.util.find_spec("pypdf") else None
+    assert text is None or "廣州華元機械" in text
+    many = next(c for c in R["conclusions"] if "high-risk" in c or "high risk" in c)
+    assert many.count(",") <= 6
 
 
 def test_template_roundtrip():
