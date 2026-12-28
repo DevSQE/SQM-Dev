@@ -743,6 +743,20 @@ def ce_records(F, drill):
 
 
 # ----------------------------------------------------------------------------- Supplier Detail
+def part_table(p):
+    """Top 10 parts of a Pareto, the rest as one "Others" row, then the grand total."""
+    share = lambda v: "<1%" if 0 < v < 1 else f"{v:.0f}%"
+    top, rest = p["rows"][:10], p["rows"][10:]
+    body = [[esc(r["label"]), n0(r["qty"]), share(r["pct"]), f"{r['cum']:.0f}%"] for r in top]
+    if rest:
+        qty = sum(r["qty"] for r in rest)
+        body.append([f"Others ({len(rest):,} part number{'s' if len(rest) > 1 else ''})", n0(qty), share(qty / p["total"] * 100 if p["total"] else 0), "100%"])
+    if body:
+        body.append(["<b>Grand Total</b>", f"<b>{n0(p['total'])}</b>", "<b>100%</b>" if p["total"] else "-", ""])
+    small = note(f"<b>CAUTION:</b> only {n0(p['total'])} defect pcs in the period; the ranking can change with a few more defects.") if 0 < p["total"] < 30 else ""
+    return table(["Part number", "Defect Quantity", "Rate", "Progress"], body, (1, 2, 3)) + small
+
+
 def page_supplier():
     sups = sorted(ss.data["suppliers"], key=lambda s: s["name"])
     if not sups:
@@ -770,8 +784,14 @@ def page_supplier():
     a, b = st.columns(2)
     with a, ui.widget_card("sppm", "PPM Trend", f"PPM | {period(F)}", f"Red dashed line = target {S['ppmTarget']}."):
         ui.ppm_chart("c_sppm", [x["label"] for x in s], [r0(x["ppm"]) for x in s], S["ppmTarget"], 250)
-    with b, ui.widget_card("spar", "Defect Pareto by Type", "Defect qty (pcs) and cumulative %", f"Largest part: {esc(ptp['rows'][0]['label'])} ({ptp['rows'][0]['pct']:.0f}% of defects)" if ptp["rows"] else "No defects in period"):
+    with b, ui.widget_card("spar", "Defect Pareto by Type", "Defect qty (pcs) and cumulative %", f"Largest type: {esc(pt['rows'][0]['label'])} ({pt['rows'][0]['pct']:.0f}% of defects)" if pt["rows"] else "No defect records in period"):
         ui.pareto_chart("c_spar", pt, height=250)
+    src = "Defect qty from sheet CE" if Q.from_ce_list(F, "part") else "Defect qty (pcs)"
+    a, b = st.columns(2)
+    with a, ui.widget_card("sppart", "Defect Pareto by Part Number", f"{src} | {period(F)}", "Top 10 part numbers. Line: cumulative %." if ptp["rows"] else "No defects in period"):
+        ui.pareto_chart("c_sppart", ptp, height=300)
+    with b:
+        ui.static(ui.card("Top 10 Part Numbers", src, part_table(ptp)))
     a, b = st.columns(2)
     with a:
         html(ui.card("8D / SCAR Cases", f"{len(cs['rows'])} in period", table(["8D Number", "Problem", "Issue", "Due", "Closed", "Step", "Status", "Overdue d"], [dict(act="case:" + c["no"], cells=[f"<b>{esc(c['no'])}</b>", f'<span class="small">{esc((c["problem"] or "-")[:60])}</span>', c["issue"], c["due"] or "-", c["closed"] or "-",
