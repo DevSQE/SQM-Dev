@@ -146,6 +146,17 @@ def test_scar_form():
     assert [c["status"] for c in r["data"]["cases"]] == ["Closed", "Open", "Cancelled"]
     assert [c["scar"] for c in r["data"]["cases"]] == ["Late reply", "Reply on schedule", ""]
     assert [c["final"] for c in r["data"]["cases"]] == ["Closed", "Opening", "Cancelled"]
+    ws.title = "SCAR"
+    it = wb.create_sheet("Issue Tracking")
+    it.append(["Item", "Date", "PIC", "Defect Mode", "Problem Description", "Part No.", "Defect Qty", "Prod Qty/\nLot size", "Supplier", "Detected area"])
+    it.append([1, D("2026-10-03"), "An", "Wrong part", "y", 111, 3, 10, "ALPHA", "Production line"])
+    it.append([2, D("2026-10-04"), "Binh", "Dimension", "z", 222, 1, 10, "Unknown Co", "OBA"])
+    f = io.BytesIO()
+    wb.save(f)
+    b2 = X.read_workbook(io.BytesIO(f.getvalue()))
+    r2 = Q.import_workbook(b2["rows"], None, "replace", T)
+    assert not r2["errors"] and r2["counts"] == {"suppliers": 3, "def": 2, "cases": 3}, (r2, b2)
+    assert [(x["supplier"], x["type"], x["defQty"], x["severity"]) for x in r2["data"]["def"]] == [("1234", "Wrong Part / Mix-up", 3, "-"), ("Unknown Co", "Dimension", 1, "-")]
     assert [(c["replied"], c["closed"] or "") for c in r["data"]["cases"][:2]] == [("2026-10-05", "2026-10-05"), ("2026-10-12", "")]
 
 

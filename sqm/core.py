@@ -108,7 +108,7 @@ SCHEMA = {
         F("ddesc", "DefectDescription", al=["problemdescription", "issue"]),
         F("defQty", "DefectQty", 1, "num", ["defectquantity", "ngqty"], mn=0),
         F("inspQty", "InspectedQty", t="num", al=["inspectedquantity"], mn=0),
-        F("severity", "Severity", t="enum", en=["Critical", "Major", "Minor"], default="Minor", syn=dict(crit="Critical", high="Critical", medium="Major", low="Minor")),
+        F("severity", "Severity", t="enum", en=["Critical", "Major", "Minor", "-"], default="Minor", syn=dict(crit="Critical", high="Critical", medium="Major", low="Minor")),
         F("process", "Process", al=["processstep"]),
         F("location", "DetectionLocation", al=["detectionat", "detectat", "detectedarea"]),
         F("sqe", "ResponsibleSQE", al=["sqe", "sqeowner"]),

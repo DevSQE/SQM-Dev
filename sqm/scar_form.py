@@ -1,6 +1,7 @@
 """Reads the SCAR tracking list "SUPPLIER ISSUE COLLECT DATA FORM" (sheet Form1) directly.
 
-The rows are turned into the Suppliers / Defects / Cases sheets of the import template, so the normal import checks still apply.
+Sheet SCAR (older files: Form1) gives the cases, sheet Issue Tracking gives the defect records. A file without
+Issue Tracking takes the defect records from the SCAR rows. The rows are turned into the Suppliers / Defects / Cases sheets of the import template, so the normal import checks still apply.
 Nothing is guessed: what cannot be read is left out of the Defects list and reported with its Excel row number.
 """
 import datetime as dt
@@ -10,18 +11,19 @@ from collections import Counter
 from .core import norm_key
 
 NEEDED = ("SCAR No.", "Vendor Code", "Vendor Name", "Start time", "Occurrence Date", "Defect Category", "Defect Rate", "Part Number", "Final status")
-CATEGORY = {"appearance": "Appearance", "dimension": "Dimension", "function": "Function", "wrongpartmixup": "Wrong Part / Mix-up", "multidefects": "Multi Defects", "wrongdesign": "Wrong Design / Version", "wrongversion": "Wrong Design / Version",
+ISSUE_NEEDED = ("Date", "PIC", "Defect Mode", "Problem Description", "Part No.", "Defect Qty", "Supplier")
+CATEGORY = {"wrongpart": "Wrong Part / Mix-up", "appearance": "Appearance", "dimension": "Dimension", "function": "Function", "wrongpartmixup": "Wrong Part / Mix-up", "multidefects": "Multi Defects", "wrongdesign": "Wrong Design / Version", "wrongversion": "Wrong Design / Version",
             "statorversionwrong": "Wrong Design / Version", "appearanceanddimension": "Multi Defects", "dimensionandappearance": "Multi Defects"}
 NOT_A_DEFECT = {"overdue"}
-DETECTED = {"productionlineendoflineeol": "Production Line / EOL", "reliabilitylabtestusetest": "Reliability Lab / Use Test", "wh": "Warehouse", "qbjob": "QB", "qbstage": "QB", "qbline": "QB", "qbproduction": "QB", "suppliersite": "Supplier Site"}
+DETECTED = {"productionline": "Production Line / EOL", "productionlineendoflineeol": "Production Line / EOL", "reliabilitylabtestusetest": "Reliability Lab / Use Test", "wh": "Warehouse", "qbjob": "QB", "qbstage": "QB", "qbline": "QB", "qbproduction": "QB", "suppliersite": "Supplier Site"}
 STATUS = {"opening": "Open", "closed": "Closed", "cancelled": "Cancelled"}
 _PAIR = re.compile(r"(\d+(?:,\d{3})*)\s*(?:pcs?)?\s*/{1,2}\s*(\d+(?:,\d{3})*)", re.I)
 _QTY = re.compile(r"(\d+)\s*pcs?\b", re.I)
 
 
-def find_header(rows):
-    """Index of the header row, or None when this is not the SCAR form."""
-    need = {norm_key(n) for n in NEEDED}
+def find_header(rows, needed=NEEDED):
+    """Index of the header row, or None when the sheet does not have all the needed columns."""
+    need = {norm_key(n) for n in needed}
     for i, r in enumerate(rows[:20]):
         if need <= {norm_key(c) for c in r if c is not None}:
             return i
@@ -59,8 +61,8 @@ def _revision(v):
     return f"{v.month}/{v.day}" if isinstance(v, dt.datetime) else _text(v)  # Excel turns "1/1" into a date
 
 
-def convert(rows, sheet):
-    """rows: all rows of the sheet -> (rows_by_sheet, errors, warnings)."""
+def convert(rows, sheet, own_defects=True):
+    """rows: all rows of the SCAR sheet -> (rows_by_sheet, errors, warnings). own_defects=False: defect records come from elsewhere."""
     h = find_header(rows)
     col = {}
     for i, c in enumerate(rows[h]):
@@ -105,6 +107,8 @@ def convert(rows, sheet):
         if status == "Cancelled":
             notes["cancelled"] += 1
             continue
+        if not own_defects:
+            continue
         if norm_key(raw_cat) in NOT_A_DEFECT:
             notes["not_defect"] += 1
             continue
@@ -135,3 +139,58 @@ def convert(rows, sheet):
             head.append(f"{notes[k]} {m}")
     head.append("The file has no D-step: open cases are shown at D1, closed cases at D8.")
     return dict(Suppliers=suppliers, Defects=defects, Cases=cases), errors, [dict(sheet=sheet, row=0, msg=m) for m in head] + warnings
+
+
+def convert_issues(rows, sheet, book):
+    """Adds the rows of the Issue Tracking sheet to book as defect records -> (errors, warnings).
+    The sheet has supplier names only: codes are taken from the SCAR cases of the same file."""
+    h = find_header(rows, ISSUE_NEEDED)
+    col = {}
+    for i, c in enumerate(rows[h]):
+        col.setdefault(norm_key(c), i)
+    name_key = lambda s: re.sub(r"[\W_]+", "", re.sub(r"\[\d+\]$", "", s).lower())
+    codes, parts, sqes = {}, {}, {}
+    for s in book["Suppliers"]:
+        codes.setdefault(name_key(s["SupplierName"]), []).append(s["SupplierCode"])
+    cases_of = Counter(c["SupplierCode"] for c in book["Cases"])
+    for c in book["Cases"]:
+        parts.setdefault(c["SupplierCode"], set()).add(c["PartNumber"])
+        sqes[c["ResponsibleSQE"]] = 1
+    errors, warnings, defects, new, matched = [], [], [], {}, {}
+    warn = lambda row, m: warnings.append(dict(sheet=sheet, row=row, msg=m))
+    for n, r in enumerate(rows[h + 1:], start=h + 2):
+        g = lambda name: r[col[norm_key(name)]] if norm_key(name) in col and col[norm_key(name)] < len(r) else None
+        supplier, part = re.sub(r"\s+", " ", _text(g("Supplier"))), _text(g("Part No.")).split("/")[0].strip()
+        if not any(_text(g(x)) for x in ("Date", "Supplier", "Part No.", "Problem Description")):
+            continue
+        if not supplier:
+            errors.append(dict(sheet=sheet, row=n, msg="Supplier is empty"))
+            continue
+        found = codes.get(name_key(supplier), [])
+        if found:
+            code = max(found, key=lambda c: (part in parts.get(c, ()), cases_of[c]))
+            if len(found) > 1:
+                warn(n, f"{supplier} has more than one supplier code ({', '.join(found)}): {code} is used")
+        else:
+            code = supplier
+            new[code] = dict(SupplierCode=code, SupplierName=supplier)
+        pic = _text(g("PIC"))
+        if pic not in matched:  # "Pham Ngoc Hoang" is written "Dev Pham Ngoc Hoang" on the SCAR sheet
+            longer = [s for s in sqes if s.endswith(" " + pic)]
+            matched[pic] = longer[0] if pic and pic not in sqes and len(longer) == 1 else pic
+        mode = re.sub(r"\s+", " ", _text(g("Defect Mode")))
+        loc = re.sub(r"\s+", " ", _text(g("Detected area")))
+        d = {"Date": _date(g("Date")) or _text(g("Date")), "SupplierCode": code, "PartNumber": part, "Revision": _revision(g("Version")), "PartDescription": _text(g("Part name")),
+             "DefectType": CATEGORY.get(norm_key(mode), mode), "DefectDescription": _text(g("Problem Description")), "DefectQty": _text(g("Defect Qty")), "InspectedQty": _text(g("Prod Qty/ Lot size")),
+             "Severity": "-", "DetectionLocation": DETECTED.get(norm_key(loc), loc), "ResponsibleSQE": matched[pic], "EightDNumber": _text(g("Report No.")),
+             "ShortTermAction": _text(g("Short term action")), "RootCause": _text(g("Root Cause")), "ImprovementAction": _text(g("Improvement Action")), "__row__": n}
+        defects.append(d)
+    book["Defects"] = defects
+    book["Suppliers"] += new.values()
+    head = [f"{len(defects)} defect records read from sheet {sheet}. It has no severity, so severity is shown as \"-\"."]
+    if new:
+        head.append(f"{len(new)} supplier(s) are not on the SCAR sheet and have no supplier code, their name is used instead: {', '.join(new)}")
+    renamed = [f"{a} = {b}" for a, b in matched.items() if a != b]
+    if renamed:
+        head.append(f"PIC names matched to the SCAR sheet: {'; '.join(renamed)}")
+    return errors, [dict(sheet=sheet, row=0, msg=m) for m in head] + warnings

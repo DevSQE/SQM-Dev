@@ -834,7 +834,7 @@ def restore_defaults():
 def page_data():
     d = ss.data
     state = chip("SAMPLE DATA loaded", "a") if is_sample() else chip("Imported data", "g") if d["suppliers"] else chip("No data")
-    with ui.widget_card("data", "Data", state, "Import accepts .xlsx with sheets Suppliers, Receiving, Defects, Cases, Audits (any subset), or the SUPPLIER ISSUE COLLECT DATA FORM as it is. Invalid rows are rejected with row-level messages; valid rows are imported. Sample data is never saved; defect photos are kept for the current session only."):
+    with ui.widget_card("data", "Data", state, "Import accepts .xlsx with sheets Suppliers, Receiving, Defects, Cases, Audits (any subset), or the SUPPLIER ISSUE COLLECT DATA FORM as it is (cases from sheet SCAR, defect records from sheet Issue Tracking). Invalid rows are rejected with row-level messages; valid rows are imported. Sample data is never saved; defect photos are kept for the current session only."):
         ui.static(ui.kgrid(*[kpi(l, n0(len(d[k])), "rows") for l, k in (("Suppliers", "suppliers"), ("Receiving", "rec"), ("Defects", "def"), ("Cases", "cases"), ("Audits", "audits"))]))
         with st.container(horizontal=True):
             if st.button("Import Excel", type="primary", key="imp_data"):

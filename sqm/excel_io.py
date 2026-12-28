@@ -44,12 +44,22 @@ def read_workbook(file_like):
     raw = file_like.read() if hasattr(file_like, "read") else open(file_like, "rb").read()
     wb = load_workbook(io.BytesIO(raw), data_only=True)
     rows, ignored = {}, []
-    if not any(_sheet_for(ws.title) for ws in wb.worksheets):
-        for ws in wb.worksheets:
-            vals = list(ws.iter_rows(values_only=True))
-            if scar_form.find_header(vals) is not None:
-                rows, errors, warnings = scar_form.convert(vals, ws.title)
-                return dict(rows=rows, photos={}, ignored=[], errors=errors, warnings=warnings)
+    # The SCAR form is recognised by its columns, not by sheet names (its sheet "SCAR" is also a template sheet name).
+    scar = issue = None
+    for ws in wb.worksheets:
+        head = list(ws.iter_rows(max_row=20, values_only=True))
+        if scar is None and scar_form.find_header(head) is not None:
+            scar = ws
+        elif issue is None and scar_form.find_header(head, scar_form.ISSUE_NEEDED) is not None:
+            issue = ws
+    if scar or issue:
+        book, errors, warnings = dict(Suppliers=[], Cases=[]), [], []
+        if scar:
+            book, errors, warnings = scar_form.convert(list(scar.iter_rows(values_only=True)), scar.title, own_defects=issue is None)
+        if issue:
+            e, w = scar_form.convert_issues(list(issue.iter_rows(values_only=True)), issue.title, book)
+            errors, warnings = errors + e, warnings + w
+        return dict(rows={k: v for k, v in book.items() if v}, photos={}, ignored=[], errors=errors, warnings=warnings)
     for ws in wb.worksheets:
         sn = _sheet_for(ws.title)
         if sn:
