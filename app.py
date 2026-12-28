@@ -200,6 +200,16 @@ def set_export(name, heads, rows):
     ss.exp = (name, heads, rows)
 
 
+@st.dialog("Export Data - preview", width="large")
+def export_dialog(name, heads, rows):
+    """Shows what will be in the CSV; the file is only downloaded from the button here."""
+    file = f"SQM_{name}_{TODAY}.csv"
+    st.write(f"**{file}**: {len(rows):,} rows, {len(heads)} columns. Filters: {filter_text()}")
+    df = pd.DataFrame(rows, columns=heads)
+    st.dataframe(df.astype(str).replace({"None": ""}), hide_index=True, height=420)
+    st.download_button("Download CSV", lambda: df.to_csv(index=False).encode("utf-8-sig"), file_name=file, mime="text/csv", type="primary", on_click="ignore")
+
+
 def export_buttons(slot):
     if slot is None:
         return
@@ -208,18 +218,17 @@ def export_buttons(slot):
     F, rows, cs, al = context()
 
     # built only when the button is clicked
-    def csv():
-        return pd.DataFrame(exp[2], columns=exp[1]).to_csv(index=False).encode("utf-8-sig")
-
     def pdf():
         return X.report_pdf(RP.build_report(data, flt, S, TODAY, "custom", notes))
 
     def excel():
         return X.export_full_excel(F, rows, cs, al, Q.insights(F), notes, sample)
     with slot:
-        st.download_button("Export Data", csv if exp else b"", file_name=f"SQM_{exp[0] if exp else 'data'}_{TODAY}.csv", mime="text/csv", disabled=empty or not exp, on_click="ignore", help="The table of this page as CSV")
+        preview = st.button("Export Data", disabled=empty or not exp, help="Preview the table of this page, then download it as CSV")
         st.download_button("Export PDF", pdf, file_name=f"SQM_report_{TODAY}.pdf", mime="application/pdf", disabled=empty, on_click="ignore")
         st.download_button("Export Excel", excel, file_name=f"SQM_export_{TODAY}.xlsx", mime=XLSX_MIME, disabled=empty, on_click="ignore")
+    if preview:
+        export_dialog(*exp)
 
 
 # ----------------------------------------------------------------------------- import / clear dialogs
@@ -778,7 +787,7 @@ GUIDE = [("Prepare data", "download the import template, paste your lots into <i
          ("Filter", "choose a date range and any filters at the top. Dropdown changes apply immediately; for a custom date range, set both dates and click Apply Filter. Reset Filter clears everything."),
          ("Review", "Overview for the summary, Quality Performance for ranking and scorecards, SCAR for 8D tracking, Issue Tracking for Pareto and drill-down (click a bar), Supplier Detail for one supplier, AI Insights for the 9 standard questions."),
          ("Annotate", "in Supplier Detail enter SQE comments and recommended actions and save; they appear in the Excel export."),
-         ("Report", "Reports builds weekly, monthly and quarterly packs; export to PDF or Excel. Export Data saves the table currently shown as CSV; Export Excel saves the full filtered dataset with scorecard, alerts and insights."),
+         ("Report", "Reports builds weekly, monthly and quarterly packs; export to PDF or Excel. Export Data previews the table currently shown, then downloads it as CSV; Export Excel saves the full filtered dataset with scorecard, alerts and insights."),
          ("Maintain", "change targets and weights under Targets, Weights and Rules. Keep the master Excel file as your source of truth.")]
 
 

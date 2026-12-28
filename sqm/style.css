@@ -76,7 +76,7 @@
 .stButton button,.stDownloadButton button{border:1px solid #B7C3D0;background:#fff;color:var(--navy);padding:5px 13px;border-radius:5px;min-height:0}
 .stButton button p,.stDownloadButton button p{font-size:14px;white-space:nowrap}
 .stButton button:hover,.stDownloadButton button:hover{background:#EAF1F8;color:var(--navy);border-color:#B7C3D0}
-.stButton button[kind="primary"]{background:var(--navy2);border-color:var(--navy2);color:#fff}.stButton button[kind="primary"]:hover{background:var(--navy);color:#fff}
+.stButton button[kind="primary"],.stDownloadButton button[kind="primary"]{background:var(--navy2);border-color:var(--navy2);color:#fff}.stButton button[kind="primary"]:hover,.stDownloadButton button[kind="primary"]:hover{background:var(--navy);color:#fff}
 .st-key-clear_all button,.st-key-clear_yes button{background:var(--r)!important;border-color:var(--r)!important;color:#fff!important}
 .rl{font-size:12px;color:var(--mu);white-space:nowrap}
 /* cards that hold native widgets or charts */
