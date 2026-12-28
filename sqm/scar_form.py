@@ -101,7 +101,7 @@ def convert(rows, sheet):
         else:
             seen[no] = n
             cases.append({"CaseNumber": no, "CaseType": "SCAR", "SupplierCode": code, "PartNumber": part, "ProblemDescription": _text(g("Defect Description")), "DefectType": cat, "IssueDate": issue, "ResponseDueDate": _date(g("Request Reply Date")),
-                          "ActualClosureDate": closed, "EffectivenessVerified": "Yes" if _text(g("Verify SCAR date")) else "Pending", "RepeatDefect": {"yes": "Yes", "no": "No"}.get(norm_key(g("Repeat Issue")), ""), "ResponsibleSQE": sqe, "Status": status, "__row__": n})
+                          "ActualReplyDate": reply, "ActualClosureDate": closed, "EffectivenessVerified": "Yes" if _text(g("Verify SCAR date")) else "Pending", "RepeatDefect": {"yes": "Yes", "no": "No"}.get(norm_key(g("Repeat Issue")), ""), "ResponsibleSQE": sqe, "Status": status, "__row__": n})
         if status == "Cancelled":
             notes["cancelled"] += 1
             continue

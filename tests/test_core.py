@@ -132,7 +132,7 @@ def test_scar_form():
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Form1"
-    for r in (["Tracking list"], head, row("A-1", 1234, "25% (5/20)", "Closed", D("2026-10-05")), row("A-2", 1234, 1, "Opening"), row("A-3", 1234, "2pcs", "Cancelled"), row("A-1", 5678, "2pcs", None), row("A-5", 111222333, "2pcs", "Closed")):
+    for r in (["Tracking list"], head, row("A-1", 1234, "25% (5/20)", "Closed", D("2026-10-05")), row("A-2", 1234, 1, "Opening", D("2026-10-12")), row("A-3", 1234, "2pcs", "Cancelled"), row("A-1", 5678, "2pcs", None), row("A-5", 111222333, "2pcs", "Closed")):
         ws.append(r)
     f = io.BytesIO()
     wb.save(f)
@@ -143,6 +143,7 @@ def test_scar_form():
     d = r["data"]["def"][0]
     assert (d["part"], d["rev"], d["type"], d["plant"], d["defQty"], d["inspQty"], d["sqe"]) == ("111", "1/1", "Wrong Part / Mix-up", "TC5-CC", 5, 20, "An")
     assert [c["status"] for c in r["data"]["cases"]] == ["Closed", "Open", "Cancelled"]
+    assert [(c["replied"], c["closed"] or "") for c in r["data"]["cases"][:2]] == [("2026-10-05", "2026-10-05"), ("2026-10-12", "")]
 
 
 if __name__ == "__main__":

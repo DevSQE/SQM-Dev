@@ -548,7 +548,7 @@ def page_cases():
         html(ui.card("Case Alerts", str(len(alc)), ui.alert_list(alc[:12], lambda a: "case:" + a["no"] if a.get("no") else None) + more), "case_alerts")
     q = (ss.get("case_q") or "").strip()
     lst = sorted([c for c in cs["rows"] if case_match(F, c, q)], key=lambda c: (STATE_ORDER.get(c["st"]["state"], 3), -c["overdueDays"], c["due"] or "9"))
-    heads = ["8D Number", "Supplier Name", "Part Number", "Problem Description", "Defect Type", "Issue Date", "Response Due", "Actual Closure", "8D Status", "Responsible SQE", "Overdue Days", "Effectiveness", "Repeat Defect"]
+    heads = ["8D Number", "Supplier Name", "Part Number", "Problem Description", "Defect Type", "Issue Date", "Response Due", "Actual Reply", "Actual Closure", "8D Status", "Responsible SQE", "Overdue Days", "Effectiveness", "Repeat Defect"]
     pages = max(1, -(-len(lst) // PG))
     K["pg"] = min(K["pg"], pages - 1)
     with ui.widget_card("track", "8D / SCAR / CAPA Tracking", f"{len(lst)} of {cs['total']} cases | click a row for details"):
@@ -556,7 +556,7 @@ def page_cases():
         with a:
             html('<div class="bar" style="margin:0">' + "".join(pill(l, "chip:" + k, K["chip"] == k) for k, l in CHIPS.items()) + "</div>", "case_chips")
         b.text_input("Search", key="case_q", on_change=lambda: K.update(pg=0), placeholder="Search case, supplier, part...", label_visibility="collapsed")
-        html(table(heads, [dict(act="case:" + c["no"], sel=c["no"] == K["sel"], cells=[f"<b>{esc(c['no'])}</b>", esc(sup_name(F, c["supplier"])), esc(c["part"] or "-"), f'<span class="small">{esc((c["problem"] or "-")[:70])}</span>', esc(c["defType"] or "-"), c["issue"], c["due"] or "-", c["closed"] or "-",
+        html(table(heads, [dict(act="case:" + c["no"], sel=c["no"] == K["sel"], cells=[f"<b>{esc(c['no'])}</b>", esc(sup_name(F, c["supplier"])), esc(c["part"] or "-"), f'<span class="small">{esc((c["problem"] or "-")[:70])}</span>', esc(c["defType"] or "-"), c["issue"], c["due"] or "-", c.get("replied") or "-", c["closed"] or "-",
                    cell(c["st"]["label"], state_cls(c)), esc(c["sqe"] or "-"), cell(c["overdueDays"], "r") if c["overdueDays"] else "0", c["verified"], cell("Yes", "r") if is_repeat(c) else "No"]) for c in lst[K["pg"] * PG:(K["pg"] + 1) * PG]], cls="cases") + (pager_html("cpg", K["pg"], pages, len(lst)) if pages > 1 else ""), "case_tbl")
     c = next((c for c in cs["rows"] if c["no"] == K["sel"]), None)
     if c:
@@ -564,7 +564,7 @@ def page_cases():
         html(ui.card(f"Case {c['no']} - {sup_name(F, c['supplier'])}", f"{esc(c['type'])} | {chip(c['st']['label'], state_cls(c))}",
                      f'<div class="dgrid"><div><b>Problem</b><br>{esc(c["problem"] or "-")}</div><div><b>Root cause (D4)</b><br>{esc(c["rootCause"]) or miss}</div><div><b>Corrective action (D5/D6)</b><br>{esc(c["corrective"]) or miss}</div>'
                      f'<div><b>Alerts</b><br>{" ".join(chip(f, "a") for f in c["flags"]) or "None"}</div></div>' + note(f'<a class="lnk" data-act="sup:{esc(c["supplier"])}">Open supplier detail</a>')), "case_detail", scroll=c["no"])
-    set_export("cases", heads, [[c["no"], sup_name(F, c["supplier"]), c["part"], c["problem"], c["defType"], c["issue"], c["due"], c["closed"], c["st"]["label"], c["sqe"], c["overdueDays"], c["verified"], "Yes" if is_repeat(c) else "No"] for c in lst])
+    set_export("cases", heads, [[c["no"], sup_name(F, c["supplier"]), c["part"], c["problem"], c["defType"], c["issue"], c["due"], c.get("replied"), c["closed"], c["st"]["label"], c["sqe"], c["overdueDays"], c["verified"], "Yes" if is_repeat(c) else "No"] for c in lst])
 
 
 # ----------------------------------------------------------------------------- Issue Tracking

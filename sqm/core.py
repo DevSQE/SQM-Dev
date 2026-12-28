@@ -128,6 +128,7 @@ SCHEMA = {
         F("defType", "DefectType", al=["defectmode"]),
         F("issue", "IssueDate", 1, "date", ["opendate", "date"]),
         F("due", "ResponseDueDate", t="date", al=["duedate", "targetdate"]),
+        F("replied", "ActualReplyDate", t="date", al=["actualreply", "replydate"]),
         F("closed", "ActualClosureDate", t="date", al=["closuredate", "closeddate"]),
         F("step", "CurrentDStep", t="enum", en=["D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8"], al=["dstep", "currentstep", "step"], fn=_step_fn),
         F("rootCause", "RootCause", al=["rootcauseanalysis"]),
