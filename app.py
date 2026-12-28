@@ -14,7 +14,7 @@ st.set_page_config(page_title="Supplier Quality Management", layout="wide", init
 TODAY = dt.date.today().isoformat()
 PAGES = dict(dash="Overview", perf="Quality Performance", cases="SCAR", issues="Issue Tracking", supplier="Supplier Detail", ai="AI Insights", reports="Reports", data="Data & Settings")
 RANGES = dict(today="Today", week="This Week", month="This Month", lastMonth="Last Month", quarter="This Quarter", year="This Year", custom="Custom Date Range")
-FSEL = dict(name="Supplier Name", code="Supplier Code", category="Supplier Category", part="Part Number", prodCat="Product Category", plant="Plant / Factory", commodity="Commodity", sqe="SQE Owner", status="Supplier Status")
+FSEL = dict(name="Supplier Name", part="Part Number", prodCat="Product Category", plant="Plant / Factory", commodity="Commodity", sqe="SQE Owner", status="Supplier Status")
 PG = 25  # rows per page in the long tables
 REVIEW = ["Supplier PPM and its trend (last 3-6 months)", "Defect Rate (IQC defect rate and lot rejection)", "8D / SCAR / CAPA status: open cases, overdue cases, on-time closure rate",
           "Audit results and open findings (major / minor NC)", "Compare each KPI with its target", "Decide which suppliers are priority", "Write down the action, the owner and the due date for each priority supplier"]
@@ -646,14 +646,14 @@ def page_supplier():
         st.selectbox("Supplier", list(names), format_func=names.get, key="sup_sel", on_change=lambda: ss.update(sup=ss.sup_sel), label_visibility="collapsed", width=280)
         ui.static('<span class="unit">Date range and Plant/Part/Product filters from the top bar apply here.</span>')
     S = ss.S
-    F = Q.apply_filters(ss.data, {**ss.flt, "name": "", "code": ss.sup, "category": "", "commodity": "", "sqe": "", "status": ""}, S, TODAY)
+    F = Q.apply_filters(ss.data, {**ss.flt, "name": "", "code": ss.sup, "commodity": "", "sqe": "", "status": ""}, S, TODAY)
     rows = Q.supplier_rows(F)
     if not rows:
         return no_data("Supplier not found.")
     r, cs, s, defs = rows[0], Q.case_stats(F), Q.series(F), defs_of(F)
     lm, al, pt, ptp = r["lm"], Q.alerts(F, rows, cs), Q.pareto(F, "type"), Q.pareto(F, "part")
     info = lambda l, v: f"<div><b>{l}</b><br>{esc(v or '-')}</div>"
-    ui.static(ui.card(f"{r['name']}  {r['code']}", f"{ui.risk_chip(r['risk'])} {ui.grade_chip(r['grade'])}", '<div class="dgrid">' + info("Category", r["category"]) + info("Commodity", r["commodity"]) + info("Status", r["status"]) + info("SQE owner", r["sqe"]) + info("Country", r["s"].get("country")) + "</div>"
+    ui.static(ui.card(f"{r['name']}  {r['code']}", f"{ui.risk_chip(r['risk'])} {ui.grade_chip(r['grade'])}", '<div class="dgrid">' + info("Category", r["category"]) + info("Commodity", r["commodity"]) + info("Status", r["status"]) + info("SQE owner", r["sqe"] or Q.responsible_sqes(ss.data, r["code"])) + info("Country", r["s"].get("country")) + "</div>"
                       + note("<b>Risk reasons:</b> " + (esc("; ".join(r["reasons"])) or ("None" if r["hasData"] else "No data in period")))))
     ui.static(ui.kgrid(kpi("PPM", n0(r["ppm"]), f"Target ≤ {S['ppmTarget']} | band {r['band']}", level(r["ppm"], S["ppmTarget"])), kpi("IQC Defect Rate", fx(lm["defRate"], 2, "%"), f"Target ≤ {S['defRateTarget']}%", level(lm["defRate"], S["defRateTarget"])),
                        kpi("Lot Rejection", fx(lm["lotRej"], 1, "%"), f"{lm['rej']} rejected, {lm['aod']} AOD of {lm['lots']}", level(lm["lotRej"], S["lotRejTarget"])), kpi("Scorecard", n0(r["score"]), "Grade " + r["grade"], "x" if r["score"] is None else dict(D="r", C="a").get(r["grade"], "g")),
@@ -753,7 +753,8 @@ SETF = {
     "PPM band (A-D)": dict(bandA="Band A up to (PPM)", bandB="Band B up to (PPM)", bandC="Band C up to, above = D (PPM)"),
     "Scorecard weights": dict(wPpm="PPM weight", wLot="Lot rejection weight", w8d="8D on-time weight", wAudit="Audit weight", gradeA="Grade A from score", gradeB="Grade B from score", gradeC="Grade C from score"),
     "Alert rules": dict(minLots="Small-sample warning below (lots)", rcDays="Root cause expected within (days)", caDays="Corrective action expected within (days)", repeatDays="Repeat defect window (days)", trendPct="Worsening trend threshold (%)")}
-FORM = [("PPM", "Sum of Defects.DefectQty / Sum of Receiving.ReceivedQty x 1,000,000, same suppliers, parts, plants and period.", "Target in settings (default 500)"),
+FORM = [("SQE Owner filter", "Defects and cases: Responsible SQE of the record (SQEOwner of the supplier if blank). Receiving and audits have no SQE, so they follow SQEOwner of the supplier.", "-"),
+        ("PPM", "Sum of Defects.DefectQty / Sum of Receiving.ReceivedQty x 1,000,000, same suppliers, parts, plants and period.", "Target in settings (default 500)"),
         ("IQC Defect Rate %", "Sum of Receiving.IQCDefectQty / Sum of Receiving.InspectedQty x 100.", "Default 0.5%"),
         ("Lot Rejection Rate %", "Lots with LotResult = Rejected / all lots received x 100. AOD lots are counted separately and are not rejections.", "Default 2%"),
         ("8D On-time Closure %", "Closed cases closed on or before ResponseDueDate / closed cases that have a due date x 100.", "Default 90%"),

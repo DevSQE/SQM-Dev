@@ -98,6 +98,17 @@ def test_template_roundtrip():
 
 
 
+def test_sqe_filter():
+    d = Q.empty_data()
+    d["suppliers"] = [dict(code=c, name=c, commodity="", category="", status="", country="", sqe=s) for c, s in (("A", ""), ("B", "Binh"), ("C", ""))]
+    case = lambda no, sup, sqe: dict(no=no, supplier=sup, part="P", issue="2026-10-01", due="", closed="", status="Open", sqe=sqe)
+    d["cases"] = [case("1", "A", "An"), case("2", "A", "Binh"), case("3", "B", ""), case("4", "C", "An")]
+    assert Q.filter_options(d)["sqe"] == ["An", "Binh"]
+    F = fx(d, sqe="Binh")
+    assert [c["no"] for c in F.cases] == ["2", "3"] and F.codes == {"A", "B"}
+    assert len(fx(d).cases) == 4 and Q.responsible_sqes(d, "A") == "An (1), Binh (1)"
+
+
 def test_scar_form():
     D = lambda s: dt.datetime.fromisoformat(s)
     assert [scar_form.defect_rate(v) for v in ("25% (5/20)", "1/10 (10%)", "73.6% (12,000/16,304)", "5pcs", 1, D("2026-01-05"), "20% (1/5) & 40% (10/25)", "5-6 pcs/Shift", "100%(5%)")] == \
