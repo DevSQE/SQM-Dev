@@ -85,7 +85,8 @@ def test_reports_and_exports():
     for k in ("weekly", "monthly", "quarterly", "custom"):
         R = RP.build_report(d, dict(Q.DEF_FILTER), S, T, k)
         assert R["sections"] and R["sample"]
-        assert X.report_pdf(R)[:4] == b"%PDF" and X.report_excel(R)[:2] == b"PK"
+        pdf = X.report_pdf(R)
+        assert pdf[:4] == b"%PDF" and X.pdf_pages(pdf) >= 1 and X.pdf_page_image(pdf, 0).width > 1000 and X.report_excel(R)[:2] == b"PK"
     F = fx(d)
     rows, cs = Q.supplier_rows(F), Q.case_stats(F)
     b = X.export_full_excel(F, rows, cs, Q.alerts(F, rows, cs), Q.insights(F), {}, True)

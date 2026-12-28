@@ -1,6 +1,6 @@
 """Excel import (with photo extraction), import template and exports (Excel + PDF)."""
 from __future__ import annotations
-import io, re, zipfile, datetime as dt
+import io, re, threading, zipfile, datetime as dt
 from . import core as Q, scar_form
 
 HIDE_RE = re.compile(r"^\s*[-\u2022*\u2013]?\s*(demand|tti['\u2019]?s?\s*capa|on the way|tti stock|supplier stock)\b", re.I)
@@ -196,6 +196,21 @@ def report_excel(R):
     b = io.BytesIO()
     wb.save(b)
     return b.getvalue()
+
+
+_PDFIUM = threading.Lock()  # pdfium is not thread-safe and every browser session is a thread
+
+
+def pdf_pages(data):
+    import pypdfium2
+    with _PDFIUM, pypdfium2.PdfDocument(data) as doc:
+        return len(doc)
+
+
+def pdf_page_image(data, index, scale=1.6):
+    import pypdfium2
+    with _PDFIUM, pypdfium2.PdfDocument(data) as doc:
+        return doc[index].render(scale=scale).to_pil()
 
 
 def report_pdf(R):

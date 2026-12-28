@@ -210,6 +210,17 @@ def export_dialog(name, heads, rows):
     st.download_button("Download CSV", lambda: df.to_csv(index=False).encode("utf-8-sig"), file_name=file, mime="text/csv", type="primary", on_click="ignore")
 
 
+@st.dialog("Export PDF - preview", width="large")
+def pdf_dialog(data):
+    """Shows the pages of the report; the file is only downloaded from the button here."""
+    file = f"SQM_report_{TODAY}.pdf"
+    pages = X.pdf_pages(data)
+    st.write(f"**{file}**: {pages} page(s). Filters: {filter_text()}")
+    st.download_button("Download PDF", data, file_name=file, mime="application/pdf", type="primary", on_click="ignore")
+    n = st.number_input("Page", 1, pages, key="pdf_page") if pages > 1 else 1
+    st.image(X.pdf_page_image(data, n - 1), width="stretch")
+
+
 def export_buttons(slot):
     if slot is None:
         return
@@ -218,17 +229,19 @@ def export_buttons(slot):
     F, rows, cs, al = context()
 
     # built only when the button is clicked
-    def pdf():
-        return X.report_pdf(RP.build_report(data, flt, S, TODAY, "custom", notes))
-
     def excel():
         return X.export_full_excel(F, rows, cs, al, Q.insights(F), notes, sample)
     with slot:
         preview = st.button("Export Data", disabled=empty or not exp, help="Preview the table of this page, then download it as CSV")
-        st.download_button("Export PDF", pdf, file_name=f"SQM_report_{TODAY}.pdf", mime="application/pdf", disabled=empty, on_click="ignore")
+        show_pdf = st.button("Export PDF", disabled=empty, help="Preview the report, then download it")
         st.download_button("Export Excel", excel, file_name=f"SQM_export_{TODAY}.xlsx", mime=XLSX_MIME, disabled=empty, on_click="ignore")
     if preview:
         export_dialog(*exp)
+    if show_pdf:
+        ss.pop("pdf_page", None)
+        with st.spinner("Building the PDF..."):
+            built = X.report_pdf(RP.build_report(data, flt, S, TODAY, "custom", notes))
+        pdf_dialog(built)
 
 
 # ----------------------------------------------------------------------------- import / clear dialogs
