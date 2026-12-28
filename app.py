@@ -63,7 +63,8 @@ def df(rows, cols):
 
 
 def show_table(rows, cols, key=None, height=None):
-    st.dataframe(df(rows, cols), use_container_width=True, hide_index=True, height=height)
+    kw = {} if height is None else {"height": height}
+    st.dataframe(df(rows, cols), use_container_width=True, hide_index=True, **kw)
 
 
 def csv_btn(rows, cols, name, label="Export Data (CSV)"):
