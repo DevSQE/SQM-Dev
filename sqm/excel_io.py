@@ -45,7 +45,7 @@ def read_workbook(file_like):
     wb = load_workbook(io.BytesIO(raw), data_only=True)
     rows, ignored = {}, []
     # The SCAR form is recognised by its columns, not by sheet names (its sheet "SCAR" is also a template sheet name).
-    scar = issue = receiving = None
+    scar = issue = receiving = ce = None
     for ws in wb.worksheets:
         head = list(ws.iter_rows(max_row=20, values_only=True))
         if scar is None and scar_form.find_header(head) is not None:
@@ -54,7 +54,9 @@ def read_workbook(file_like):
             issue = ws
         elif receiving is None and scar_form.find_header(head, scar_form.RECEIVING_NEEDED) is not None:
             receiving = ws
-    if scar or issue or receiving:
+        elif ce is None and scar_form.find_header(head, scar_form.CE_NEEDED) is not None:
+            ce = ws
+    if scar or issue or receiving or ce:
         book, errors, warnings = dict(Suppliers=[], Cases=[]), [], []
         if scar:
             book, errors, warnings = scar_form.convert(list(scar.iter_rows(values_only=True)), scar.title, own_defects=issue is None)
@@ -67,6 +69,9 @@ def read_workbook(file_like):
                 e, w = scar_form.convert_receiving(list(receiving.iter_rows(values_only=True)), receiving.title, book, year)
             else:
                 e, w = [dict(sheet=receiving.title, row=0, msg="No date in the file tells which year the months belong to: sheet not read")], []
+            errors, warnings = errors + e, warnings + w
+        if ce:
+            book["CE"], e, w = scar_form.convert_ce(list(ce.iter_rows(values_only=True)), ce.title)
             errors, warnings = errors + e, warnings + w
         return dict(rows={k: v for k, v in book.items() if v}, photos={}, ignored=[], errors=errors, warnings=warnings)
     for ws in wb.worksheets:

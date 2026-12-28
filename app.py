@@ -673,14 +673,15 @@ def page_issues():
     I, defs, lm = ss.issues, defs_of(F), Q.lot_metrics(F.rec)
     dim, drill = I["dim"], I["drill"]
     p, dn = Q.pareto(F, dim), DIMN[dim].lower()
+    ce = Q.from_ce_list(F, dim)
     top = p["rows"][0] if p["rows"] else None
-    ui.static(ui.kgrid(kpi("Total defect pcs", n0(p["total"]), f"{n0(len(defs))} defect records"), kpi("Largest contributor", top["label"] if top else "-", f"{top['pct']:.1f}% of defects" if top else "", "x" if not top else "r" if top["pct"] >= 40 else "a" if top["pct"] >= 25 else "x"),
+    ui.static(ui.kgrid(kpi("Total defect pcs", n0(p["total"]), f"{n0(len(F.ce))} CE lines" if ce else f"{n0(len(defs))} defect records"), kpi("Largest contributor", top["label"] if top else "-", f"{top['pct']:.1f}% of defects" if top else "", "x" if not top else "r" if top["pct"] >= 40 else "a" if top["pct"] >= 25 else "x"),
                        kpi("Top 5 share", f"{p['top5Share']:.0f}%" if top else "-", f"{p['n80']} {dn}(s) = 80% of defects"), kpi("Accepted lots", lm["acc"], f"of {lm['lots']} lots", "g"),
                        kpi("Rejected lots", lm["rej"], fx(lm["lotRej"], 1, "%"), "r" if lm["rej"] else "g"), kpi("AOD lots", "-" if lm["aodRate"] is None else lm["aod"], fx(lm["aodRate"], 1, "%"), "a" if lm["aod"] else "g")))
 
     def pick(i):
         I.update(drill=(dim, p["rows"][i]["label"]), pg=0, sel="", v=I["v"] + 1)  # new chart key: the next click counts again
-    with ui.widget_card("ipar", "Pareto Analysis", f"Defect qty (pcs) | {period(F)}"):
+    with ui.widget_card("ipar", "Pareto Analysis", f"Defect qty (pcs){' from sheet CE' if ce else ''} | {period(F)}"):
         html('<div class="bar" style="margin:0">' + "".join(pill(l, "dim:" + k, dim == k) for k, l in DIMN.items()) + "</div>", "iss_dims")
         a, b = st.columns([1.5, 1])
         with a:
@@ -714,6 +715,8 @@ def page_issues():
     pages = max(1, -(-len(lst) // PG))
     I["pg"] = min(I["pg"], pages - 1)
     pager = pager_html("pg", I["pg"], pages, len(lst))
+    if drill and Q.from_ce_list(F, drill[0]):
+        return ce_records(F, drill)
     with ui.widget_card("records", f"Drill-down: {DIMN[drill[0]]} = {drill[1]}" if drill else "Detailed Records", "Defect records"):
         if drill:
             html(f'<div class="bar" style="margin:0">{pill("Clear drill-down &times;", "undrill", True)}</div>', "iss_bar", scroll="|".join(drill))
@@ -723,6 +726,20 @@ def page_issues():
             ui.static('<div class="note hint">Click a row to see its detail (containment, root cause, corrective action, photo).</div>')
         html(table(heads, [row(r) for r in lst[I["pg"] * PG:(I["pg"] + 1) * PG]], (9, 10, 11)) + pager, "iss_tbl")
     set_export("defect_records", heads, [values(r) for r in lst])
+
+
+def ce_records(F, drill):
+    """Lines of the CE sheet behind one bar of the Part Number Pareto."""
+    I = ss.issues
+    heads = ["Date", "CE No", "Supplier Code", "Supplier Name", "Part Number", "Revision", "Part Description", "Defect Qty", "Remark", "Site"]
+    lst = sorted((r for r in F.ce if r["part"] == drill[1]), key=lambda r: r["date"], reverse=True)
+    values = [[r["date"], r["no"], r["supplier"], r["name"], r["part"], r["rev"], r["desc"], r["defQty"], r["remark"], r["plant"]] for r in lst]
+    pages = max(1, -(-len(lst) // PG))
+    I["pg"] = min(I["pg"], pages - 1)
+    with ui.widget_card("records", f"Drill-down: {DIMN[drill[0]]} = {drill[1]}", "CE lines (sheet CE)"):
+        html(f'<div class="bar" style="margin:0">{pill("Clear drill-down &times;", "undrill", True)}</div>', "iss_bar", scroll="|".join(drill))
+        html(table(heads, [dict(cells=[esc(x) for x in v]) for v in values[I["pg"] * PG:(I["pg"] + 1) * PG]], (7,)) + pager_html("pg", I["pg"], pages, len(lst)), "iss_tbl")
+    set_export("ce_lines", heads, values)
 
 
 # ----------------------------------------------------------------------------- Supplier Detail

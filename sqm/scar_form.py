@@ -8,11 +8,12 @@ import datetime as dt
 import re
 from collections import Counter
 
-from .core import norm_key
+from .core import name_key, norm_key
 
 NEEDED = ("SCAR No.", "Vendor Code", "Vendor Name", "Start time", "Occurrence Date", "Defect Category", "Defect Rate", "Part Number", "Final status")
 ISSUE_NEEDED = ("Date", "PIC", "Defect Mode", "Problem Description", "Part No.", "Defect Qty", "Supplier")
 RECEIVING_NEEDED = ("Month", "Site", "Supplier", "Receiving qty.", "CE qty.", "Receiving lot", "Reject lot")
+CE_NEEDED = ("CE_NO(MR)", "Vendor Code", "Supplier", "Item", "Transaction Date", "Defect Quantity", "Site")
 MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 CATEGORY = {"wrongpart": "Wrong Part / Mix-up", "appearance": "Appearance", "dimension": "Dimension", "function": "Function", "wrongpartmixup": "Wrong Part / Mix-up", "multidefects": "Multi Defects", "wrongdesign": "Wrong Design / Version", "wrongversion": "Wrong Design / Version",
             "statorversionwrong": "Wrong Design / Version", "appearanceanddimension": "Multi Defects", "dimensionandappearance": "Multi Defects"}
@@ -150,7 +151,6 @@ def convert_issues(rows, sheet, book):
     col = {}
     for i, c in enumerate(rows[h]):
         col.setdefault(norm_key(c), i)
-    name_key = lambda s: re.sub(r"[\W_]+", "", re.sub(r"\[\d+\]$", "", s).lower())
     codes, parts, sqes = {}, {}, {}
     for s in book["Suppliers"]:
         codes.setdefault(name_key(s["SupplierName"]), []).append(s["SupplierCode"])
@@ -205,7 +205,6 @@ def convert_receiving(rows, sheet, book, year):
     col = {}
     for i, c in enumerate(rows[h]):
         col.setdefault(norm_key(c), i)
-    name_key = lambda s: re.sub(r"[\W_]+", "", re.sub(r"\[\d+\]$", "", s).lower())
     codes, commodity, cases_of = {}, {}, Counter(c["SupplierCode"] for c in book["Cases"])
     for s in book["Suppliers"]:
         codes.setdefault(name_key(s["SupplierName"]), []).append(s["SupplierCode"])
@@ -250,3 +249,31 @@ def convert_receiving(rows, sheet, book, year):
     if over:
         head.append(f"CE qty is larger than Receiving qty on row(s) {', '.join(map(str, over))} (kept as in the file)")
     return errors, [dict(sheet=sheet, row=0, msg=m) for m in head] + warnings
+
+
+def convert_ce(rows, sheet):
+    """All rows of the CE sheet -> (lines, errors, warnings). One line per row, repeated CE numbers included."""
+    h = find_header(rows, CE_NEEDED)
+    col = {}
+    for i, c in enumerate(rows[h]):
+        col.setdefault(norm_key(c), i)
+    keys = {k: col.get(norm_key(k)) for k in (*CE_NEEDED, "Rev", "Item Desc", "Remark")}
+    out, errors, numbers = [], [], Counter()
+    for n, r in enumerate(rows[h + 1:], start=h + 2):
+        g = lambda name: r[keys[name]] if keys[name] is not None and keys[name] < len(r) else None
+        if all(v is None for v in r):
+            continue
+        date, part, qty = _date(g("Transaction Date")), _text(g("Item")), g("Defect Quantity")
+        bad = ("Transaction Date is not a date" if not date else "Item is empty" if not part else
+               "Defect Quantity is blank or not a number" if not isinstance(qty, (int, float)) or qty < 0 else None)
+        if bad:
+            errors.append(dict(sheet=sheet, row=n, msg=bad))
+            continue
+        numbers[_text(g("CE_NO(MR)"))] += 1
+        out.append(dict(date=date, no=_text(g("CE_NO(MR)")), supplier=_text(g("Vendor Code")), name=_text(g("Supplier")), part=part, rev=_text(g("Rev")),
+                        desc=_text(g("Item Desc")), defQty=int(qty) if qty == int(qty) else qty, remark=_text(g("Remark")), plant=_text(g("Site"))))
+    warnings = [dict(sheet=sheet, row=0, msg=f"{len(out):,} CE lines read from sheet {sheet}: the Part Number Pareto counts their Defect Quantity.")]
+    repeated = sum(v - 1 for v in numbers.values() if v > 1)
+    if repeated:
+        warnings.append(dict(sheet=sheet, row=0, msg=f"{repeated:,} line(s) repeat a CE number already listed (kept as in the file)"))
+    return out, errors, warnings

@@ -151,17 +151,21 @@ def test_dppm_lar_sheet():
     ws.append(["JAN", "P1", "PCBA", "Alpha", "A", "VN", 1000, 2, 10, 1])
     ws.append(["JAN", "P1", "PCBA", "Alpha", "A", "VN", 3000, 2, 30, 0])
     ce = wb.create_sheet("CE")
-    ce.append(["Supplier", "Transaction Date"])
-    ce.append(["Alpha", dt.datetime(2026, 1, 8)])
+    ce.append(["CE_NO(MR)", "Vendor Code", "Supplier", "Item", "Rev", "Item Desc", "Transaction Date", "Defect Quantity", "Remark", "Created By", "Site"])
+    for no, item, qty in (("M1", 111, 4), ("M1", 222, 9), ("M2", 111, 7), ("M3", 111, None)):
+        ce.append([no, 1234, "Alpha", item, 1, "Part", dt.datetime(2026, 1, 8, 9, 30), qty, "note", "u", "P1"])
     f = io.BytesIO()
     wb.save(f)
     b = X.read_workbook(io.BytesIO(f.getvalue()))
     r = Q.import_workbook(b["rows"], None, "replace", T)
-    assert not r["errors"] and not b["errors"] and r["counts"] == {"suppliers": 1, "rec": 2}, (r, b)
+    assert not r["errors"] and [e["row"] for e in b["errors"]] == [5] and r["counts"] == {"suppliers": 1, "rec": 2, "ce": 3}, (r, b)
     d = r["data"]
     m = Q.lot_metrics(d["rec"])
     assert (m["lots"], m["rej"], m["lotRej"], m["aodRate"], m["defRate"]) == (40, 1, 2.5, None, None)
     assert d["rec"][0]["date"] == "2026-01-01" and Q.ppm_of(Q.defect_qty(d, d["rec"], d["def"]), m["recQty"]) == 1000
+    F = Q.apply_filters(d, {**Q.DEF_FILTER, "name": ("Alpha",)}, S, T)
+    assert [(x["label"], x["qty"]) for x in Q.pareto(F, "part")["rows"]] == [("111", 11), ("222", 9)]
+    assert not Q.apply_filters(d, {**Q.DEF_FILTER, "plant": ("P2",)}, S, T).ce
 
 
 def test_scar_form():

@@ -155,7 +155,7 @@ SCHEMA = {
         F("next", "NextAuditDate", t="date", al=["nextaudit"]),
         F("auditor", "Auditor")]),
 }
-KEYS = {v["key"]: k for k, v in SCHEMA.items()}
+KEYS = {**{v["key"]: k for k, v in SCHEMA.items()}, "ce": "CE lines"}
 
 
 def to_iso_date(v):
@@ -324,7 +324,7 @@ KEY_FNS = dict(suppliers=lambda r: r["code"], rec=lambda r: "|".join(str(r[k]) f
 
 
 def empty_data():
-    return dict(suppliers=[], rec=[], **{"def": []}, cases=[], audits=[], notes={}, meta=dict(sample=False))
+    return dict(suppliers=[], rec=[], **{"def": []}, cases=[], audits=[], ce=[], notes={}, meta=dict(sample=False))
 
 
 def import_workbook(rows_by_sheet, existing=None, mode="replace", today=None):
@@ -370,6 +370,9 @@ def import_workbook(rows_by_sheet, existing=None, mode="replace", today=None):
     if auto:
         warnings.append(dict(sheet="Suppliers", row=0, msg=f"{len(auto)} supplier code(s) were auto-created without details (no Suppliers sheet): " + ", ".join(auto[:8]) + ("..." if len(auto) > 8 else "")))
     counts = {k: len(v) for k, v in parsed.items()}
+    if "CE" in rows_by_sheet:  # the CE list is a snapshot: a new file replaces it, also when merging
+        base["ce"] = rows_by_sheet["CE"]
+        counts["ce"] = len(base["ce"])
     return dict(data=base, errors=errors, warnings=warnings, counts=counts)
 
 
@@ -507,6 +510,16 @@ def resolve_range(f, today=None):
     return dict(from_=f"{d.year}-01-01", to=today)
 
 
+def name_key(s):
+    """Supplier name without punctuation and without the " [code]" suffix of a duplicate name."""
+    return re.sub(r"[\W_]+", "", re.sub(r"\[\d+\]$", "", s).lower())
+
+
+def from_ce_list(Fx, dim):
+    """True when this Pareto counts the lines of the CE sheet instead of the defect records."""
+    return dim == "part" and bool(Fx.data.get("ce"))
+
+
 def _picked(f, k, v):
     return not f.get(k) or v in f[k]
 
@@ -545,7 +558,11 @@ def apply_filters(data, f, S, today=None):
              c["issue"] <= rng["to"] and
              (c["issue"] >= rng["from_"] or c["status"] == "Open" or (c["closed"] and c["closed"] >= rng["from_"]))]
     audits = [a for a in data["audits"] if a["supplier"] in codes and a["date"] <= rng["to"] and sqe_ok(a)]
-    return SimpleNamespace(range=rng, today=today, f=f, data=data, S=S, suppliers=suppliers, codes=codes, sup_map=sup_map, rec=rec, **{"def": de}, cases=cases, audits=audits, pi=pi)
+    # CE lines name far more vendors than the supplier list: they are narrowed by supplier only when a supplier filter is on
+    by_sup = any(f.get(k) for k in ("code", "name", "commodity", "sqe"))
+    names = {name_key(s["name"]) for s in suppliers}
+    ce = [r for r in data.get("ce", []) if in_r(r["date"]) and part_ok(r["part"]) and plant_ok(r) and (not by_sup or r["supplier"] in codes or name_key(r["name"]) in names)]
+    return SimpleNamespace(range=rng, today=today, f=f, data=data, S=S, suppliers=suppliers, codes=codes, sup_map=sup_map, rec=rec, **{"def": de}, cases=cases, audits=audits, ce=ce, pi=pi)
 
 
 def _distinct(arr, fn):
@@ -555,7 +572,7 @@ def _distinct(arr, fn):
 def filter_options(data):
     rd = data["rec"] + data["def"]
     return dict(name=_distinct(data["suppliers"], lambda s: s["name"]),
-                part=_distinct(rd, lambda r: "" if r.get("lots") is not None else r["part"]), plant=_distinct(rd, lambda r: r.get("plant", "")),
+                part=_distinct(rd, lambda r: "" if r.get("lots") is not None else r["part"]), plant=_distinct(rd + data.get("ce", []), lambda r: r.get("plant", "")),
                 commodity=_distinct(data["suppliers"], lambda s: s["commodity"]), sqe=_distinct(data["suppliers"] + data["def"] + data["cases"], lambda r: r["sqe"]))
 
 
@@ -823,7 +840,8 @@ DIMS = dict(type=("Defect Type", lambda r, Fx: r["type"] or "(blank)"), supplier
 
 
 def pareto(Fx, dim, defs=None):
-    defs = getattr(Fx, "def") if defs is None else defs
+    if defs is None:
+        defs = Fx.ce if from_ce_list(Fx, dim) else getattr(Fx, "def")
     g = {}
     for r in defs:
         k = DIMS[dim][1](r, Fx)
