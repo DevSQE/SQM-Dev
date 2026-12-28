@@ -52,10 +52,11 @@ def level(v, tg, inv=False):
     return "g" if v <= tg else "a" if v <= 2 * tg else "r"
 
 
-def build_report(data, flt, S, today, kind, notes=None):
+def build_report(data, flt, S, today, kind, notes=None, ref=None):
+    """ref: any date inside the wanted week / month / quarter (default today)."""
     custom = kind == "custom"
     t = "monthly" if custom else kind
-    per = Q.resolve_range(flt, today) if custom else period_of(t, today)
+    per = Q.resolve_range(flt, today) if custom else period_of(t, ref or today)
     X = ctx_for(data, flt, S, today, per)
     Fx, rows, cs, al, lm, dq = X["F"], X["rows"], X["cs"], X["al"], X["lm"], X["defQty"]
     ppm = Q.ppm_of(dq, lm["recQty"])

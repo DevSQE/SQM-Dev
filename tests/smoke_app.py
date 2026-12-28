@@ -1,32 +1,28 @@
-import sys, os, runpy
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import fake_streamlit as fs
-st = fs.install()
+"""Runs every page of app.py in the real Streamlit test runner, without data and with sample data.  python tests/smoke_app.py"""
+import datetime as dt, os, sys
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from streamlit.testing.v1 import AppTest
 from sqm import core as Q
-import datetime as dt
-PAGES = ["Overview", "Quality Performance", "SCAR", "Issue Tracking", "Supplier Detail", "AI Insights", "Reports", "Data & Settings"]
-today = dt.date.today().isoformat()
+
+bad = 0
 for sample in (False, True):
-    for page in PAGES:
-        st.session_state.clear()
-        st.session_state["data"] = Q.make_sample(today) if sample else Q.empty_data()
-        st.session_state["S"] = dict(Q.DEF_SET); st.session_state["notes"] = {}; st.session_state["photos"] = {}
-        import builtins
-        # force the radio for menu to return the page under test
-        orig = fs.make
-        def patched(name, _o=orig, _p=page):
-            f = _o(name)
-            if name == "radio":
-                def g(*a, **k):
-                    if a and a[0] == "Menu": return _p
-                    return f(*a, **k)
-                return g
-            return f
-        st.__getattr__ = patched
-        st.sidebar.__class__.__getattr__ = lambda self, n, _p=patched: _p(n)
-        try:
-            runpy.run_path(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app.py"))
-            print("OK ", "sample" if sample else "empty ", page, len(fs.CALLS), "calls"); fs.CALLS.clear()
-        except Exception as e:
-            import traceback; traceback.print_exc(); print("FAIL", sample, page, repr(e)); 
+    for page in ("dash", "alerts", "perf", "cases", "issues", "supplier", "ai", "reports", "data"):
+        sys.modules.pop("sqm.ui", None)  # its HTML component has to be registered again for each test runner
+        at = AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=60)
+        at.session_state["data"] = Q.make_sample(dt.date.today().isoformat()) if sample else Q.empty_data()
+        at.session_state["S"], at.session_state["notes"], at.session_state["page"] = dict(Q.DEF_SET), {}, page
+        at.run()
+        bad += len(at.exception)
+        print("FAIL" if at.exception else "OK  ", "sample" if sample else "empty ", page, *[e.value for e in at.exception])
+# Case Detail for a record with and one without the action fields
+d = Q.make_sample(dt.date.today().isoformat())
+for r in (next(r for r in d["def"] if "shortTerm" not in r), next(r for r in d["def"] if r.get("shortTerm"))):
+    sys.modules.pop("sqm.ui", None)
+    at = AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=60)
+    at.session_state["data"], at.session_state["S"], at.session_state["notes"], at.session_state["page"] = d, dict(Q.DEF_SET), {}, "issues"
+    at.session_state["issues"] = dict(dim="type", drill=None, view="defects", pg=0, res="", sel=f"{Q.KEY_FNS['def'](r)}|{r['defQty']}", v=0)
+    at.run()
+    bad += len(at.exception)
+    print("FAIL" if at.exception else "OK  ", "case detail", *[e.value for e in at.exception])
+sys.exit(bool(bad))
