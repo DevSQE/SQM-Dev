@@ -794,8 +794,8 @@ def page_supplier():
         ui.static(ui.card("Top 10 Part Numbers", src, part_table(ptp)))
     a, b = st.columns(2)
     with a:
-        html(ui.card("8D / SCAR Cases", f"{len(cs['rows'])} in period", table(["8D Number", "Problem", "Issue", "Due", "Closed", "Step", "Status", "Overdue d"], [dict(act="case:" + c["no"], cells=[f"<b>{esc(c['no'])}</b>", f'<span class="small">{esc((c["problem"] or "-")[:60])}</span>', c["issue"], c["due"] or "-", c["closed"] or "-",
-                     "D8" if c["status"] == "Closed" else c["step"], cell(c["st"]["label"], state_cls(c)), c["overdueDays"]]) for c in cs["rows"]])), "sup_cases")
+        html(ui.card("8D / SCAR Cases", f"{len(cs['rows'])} in period", table(["8D Number", "Part Number", "Defect Type", "Problem", "Issue", "Status"], [dict(act="case:" + c["no"], cells=[f"<b>{esc(c['no'])}</b>", esc(c["part"] or "-"), esc(c["defType"] or "-"),
+                     f'<span class="small">{esc((c["problem"] or "-")[:60])}</span>', c["issue"], cell(c["st"]["label"], state_cls(c))]) for c in cs["rows"]])), "sup_cases")
     with b:
         aud = sorted([a for a in ss.data["audits"] if a["supplier"] == r["code"]], key=lambda a: a["date"], reverse=True)
         res = lambda a: Q.audit_result(a, S)
