@@ -101,12 +101,16 @@ def convert(rows, sheet, own_defects=True):
         if closed and issue and closed < issue:
             closed = ""
             notes["reply_first"] += 1
+        qty, insp = defect_rate(g("Defect Rate"))
+        rate, loc, pic = g("Defect Rate"), re.sub(r"\s+", " ", _text(g("Detected at"))), _text(g("Picture"))
+        more = {"Revision": _revision(g("Revision")), "DetectionLocation": DETECTED.get(norm_key(loc), loc), "DefectQty": "" if qty is None else qty, "InspectedQty": "" if insp is None else insp,
+                "DefectRate": rate if isinstance(rate, str) else "", "DefectPhoto": pic if pic.startswith("https://") else ""}
         if no in seen:
             err(n, f"SCAR No. {no} is already used on row {seen[no]}: this case is not imported, please renumber it")
         else:
             seen[no] = n
             cases.append({"CaseNumber": no, "CaseType": "SCAR", "SupplierCode": code, "PartNumber": part, "ProblemDescription": _text(g("Defect Description")), "DefectType": cat, "IssueDate": issue, "ResponseDueDate": _date(g("Request Reply Date")),
-                          "ActualReplyDate": reply, "FinalStatus": _text(g("Final status")), "SCARStatus": _text(g("SCAR status")), "ActualClosureDate": closed, "EffectivenessVerified": "Yes" if _text(g("Verify SCAR date")) else "Pending", "RepeatDefect": {"yes": "Yes", "no": "No"}.get(norm_key(g("Repeat Issue")), ""), "ResponsibleSQE": sqe, "Status": status, "__row__": n})
+                          "ActualReplyDate": reply, "FinalStatus": _text(g("Final status")), "SCARStatus": _text(g("SCAR status")), "ActualClosureDate": closed, "EffectivenessVerified": "Yes" if _text(g("Verify SCAR date")) else "Pending", "RepeatDefect": {"yes": "Yes", "no": "No"}.get(norm_key(g("Repeat Issue")), ""), "ResponsibleSQE": sqe, "Status": status, **more, "__row__": n})
         if status == "Cancelled":
             notes["cancelled"] += 1
             continue
@@ -115,7 +119,6 @@ def convert(rows, sheet, own_defects=True):
         if norm_key(raw_cat) in NOT_A_DEFECT:
             notes["not_defect"] += 1
             continue
-        qty, insp = defect_rate(g("Defect Rate"))
         if qty is None:
             raw = g("Defect Rate")
             notes["no_qty"] += 1
@@ -125,8 +128,6 @@ def convert(rows, sheet, own_defects=True):
             err(n, f"{no}: Part Number is empty, not counted as a defect record")
             continue
         sev = re.match(r"(?:other\s+)?(critical|major|minor)", _text(g("Classification")), re.I)
-        loc = re.sub(r"\s+", " ", _text(g("Detected at")))
-        pic = _text(g("Picture"))
         defects.append({"Date": _date(g("Occurrence Date")), "SupplierCode": code, "PartNumber": part, "Revision": _revision(g("Revision")), "PartDescription": _text(g("Part Description")), "DefectType": cat, "DefectDescription": _text(g("Defect Description")),
                         "DefectQty": qty, "InspectedQty": insp, "Severity": sev.group(1).capitalize() if sev else "", "DetectionLocation": DETECTED.get(norm_key(loc), loc), "ResponsibleSQE": sqe, "EightDNumber": no,
                         "Plant": _text(g("Organization Code")).split(" ")[0], "DefectPhoto": pic if pic.startswith("https://") else "", "__row__": n})

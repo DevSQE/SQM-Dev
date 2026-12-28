@@ -112,6 +112,8 @@ def on_act(cmd, arg):
         I.update(drill=None, pg=0, v=I["v"] + 1)
     elif cmd == "defect":
         I["sel"] = arg
+    elif cmd == "closecase":
+        K["sel"] = ""
     elif cmd == "closedetail":
         I["sel"] = ""
     elif cmd == "rtype":
@@ -596,10 +598,7 @@ def page_cases():
                    scar_cell(c), esc(c["sqe"] or "-"), cell(c["overdueDays"], "r") if c["overdueDays"] else "0", c["verified"], cell("Yes", "r") if is_repeat(c) else "No"]) for c in lst[K["pg"] * CASE_PG:(K["pg"] + 1) * CASE_PG]], cls="cases") + (pager_html("cpg", K["pg"], pages, len(lst)) if pages > 1 else ""), "case_tbl")
     c = next((c for c in cs["rows"] if c["no"] == K["sel"]), None)
     if c:
-        miss = '<span class="bad">Not provided</span>'
-        html(ui.card(f"Case {c['no']} - {sup_name(F, c['supplier'])}", f"{esc(c['type'])} | {chip(c['st']['label'], state_cls(c))}",
-                     f'<div class="dgrid"><div><b>Problem</b><br>{esc(c["problem"] or "-")}</div><div><b>Root cause (D4)</b><br>{esc(c["rootCause"]) or miss}</div><div><b>Corrective action (D5/D6)</b><br>{esc(c["corrective"]) or miss}</div>'
-                     f'<div><b>Alerts</b><br>{" ".join(chip(f, "a") for f in c["flags"]) or "None"}</div></div>' + note(f'<a class="lnk" data-act="sup:{esc(c["supplier"])}">Open supplier detail</a>')), "case_detail", scroll=c["no"])
+        scar_detail(F, c)
     set_export("cases", heads, [[c["no"], sup_name(F, c["supplier"]), c["part"], c["problem"], c["defType"], c["issue"], c["due"], c.get("replied"), c["closed"], c.get("final"), c.get("scar") or c["st"]["label"], c["sqe"], c["overdueDays"], c["verified"], "Yes" if is_repeat(c) else "No"] for c in lst])
 
 
@@ -634,8 +633,7 @@ def remove_photo(r, key):
     store.delete_photo(key)
 
 
-def photo_area(r):
-    key = rec_id(r)
+def photo_area(r, key):
     data = (None if is_sample() else store.load_photo(key)) or r.get("_photo")
     if data:
         ui.static(f'<img class="dphoto" alt="Defect photo" src="{ui.photo_uri(data)}">')
@@ -648,23 +646,49 @@ def photo_area(r):
             st.button("Remove photo", key="photo_del", on_click=remove_photo, args=(r, key))
 
 
-def defect_detail(F, r, case_by, scroll):
-    c = case_by.get(r["eightd"]) or {}
-    pre = lambda v: f'<div class="pre">{esc(X.clean_action(v))}</div>' if X.clean_action(v) else '<div class="pre na">Not provided</div>'
-    rate = f"{r['defQty'] / r['inspQty'] * 100:.2f}%" if r["inspQty"] else "-"
+def detail_lines(F, supplier, part, rev, issue, qty, insp, location, scar, rate_text=""):
     line = lambda l, v: f"<div><b>{l}:</b> {v}</div>"
-    left = (line("Supplier", esc(sup_name(F, r["supplier"]))) + line("Part No", esc(r["part"]) + (f" ({esc(r['rev'])})" if r["rev"] else "")) + line("Issue", f'<span class="pre">{esc(r["ddesc"] or r["type"])}</span>')
-            + line("Defect Qty", n0(r["defQty"]) + (f" of {n0(r['inspQty'])} inspected" if r["inspQty"] else "")) + line("Defect Rate", rate) + line("Detect at", esc(r["location"] or "-")) + line("SCAR No", esc(r["eightd"] or "-")))
-    right = ('<div class="dh">Containment Action</div><div class="dsub">Short term action</div>' + pre(r.get("shortTerm")) + '<div class="dsub">Lesson learned</div>' + pre(r.get("lesson"))
-             + '<div class="dh">Root Cause</div>' + pre(r.get("rootCause") or c.get("rootCause")) + '<div class="dh">Corrective Action</div>' + pre(r.get("improve") or c.get("corrective")))
+    rate = f"{qty / insp * 100:.2f}%" if qty is not None and insp else esc(rate_text or "-")
+    return (line("Supplier", esc(sup_name(F, supplier))) + line("Part No", esc(part or "-") + (f" ({esc(rev)})" if rev else "")) + line("Issue", f'<span class="pre">{esc(issue or "-")}</span>')
+            + line("Defect Qty", "-" if qty is None else n0(qty) + (f" of {n0(insp)} inspected" if insp else "")) + line("Defect Rate", rate) + line("Detect at", esc(location or "-")) + line("SCAR No", esc(scar or "-")))
+
+
+def detail_actions(r, c):
+    """r: defect record, c: case; either may be empty."""
+    pre = lambda v: f'<div class="pre">{esc(X.clean_action(v))}</div>' if X.clean_action(v) else '<div class="pre na">Not provided</div>'
+    return ('<div class="dh">Containment Action</div><div class="dsub">Short term action</div>' + pre(r.get("shortTerm")) + '<div class="dsub">Lesson learned</div>' + pre(r.get("lesson"))
+            + '<div class="dh">Root Cause</div>' + pre(r.get("rootCause") or c.get("rootCause")) + '<div class="dh">Corrective Action</div>' + pre(r.get("improve") or c.get("corrective")))
+
+
+def detail_box(head, left, right, photo_rec, photo_key, scroll, comp, foot=""):
     with st.container(key="detail"):
-        html(f'<div class="chd"><h3>Case Detail</h3><span class="unit">{esc(r["date"])} | {esc(r["type"])} | {ui.sev_chip(r["severity"])}</span><button class="btn sm" data-act="closedetail">Close</button></div>', "iss_detail", scroll=scroll)
+        html(head, comp, scroll=scroll)
         a, b = st.columns([1, 1.1])
         with a:
             ui.static(f'<div class="dleft">{left}</div>')
-            photo_area(r)
+            photo_area(photo_rec, photo_key)
         with b:
             ui.static(f'<div class="dright">{right}</div>')
+        if foot:
+            html(foot, comp + "_foot")
+
+
+def defect_detail(F, r, case_by, scroll):
+    head = f'<div class="chd"><h3>Case Detail</h3><span class="unit">{esc(r["date"])} | {esc(r["type"])} | {ui.sev_chip(r["severity"])}</span><button class="btn sm" data-act="closedetail">Close</button></div>'
+    left = detail_lines(F, r["supplier"], r["part"], r["rev"], r["ddesc"] or r["type"], r["defQty"], r["inspQty"], r["location"], r["eightd"])
+    detail_box(head, left, detail_actions(r, case_by.get(r["eightd"]) or {}), r, rec_id(r), scroll, "iss_detail")
+
+
+def scar_detail(F, c):
+    """Same panel as in Issue Tracking. What the SCAR sheet lacks comes from the Issue Tracking record with this SCAR number."""
+    r = next((x for x in ss.data["def"] if x["eightd"] == c["no"]), {})
+    pick = lambda k: c.get(k) if c.get(k) not in (None, "") else r.get(k)
+    head = (f'<div class="chd"><h3>Case Detail {esc(c["no"])}</h3><span class="unit">{esc(c["issue"])} | {esc(c["defType"] or "-")} | {chip(c["st"]["label"], state_cls(c))}</span>'
+            '<button class="btn sm" data-act="closecase">Close</button></div>')
+    left = detail_lines(F, c["supplier"], c["part"], pick("rev"), c["problem"], pick("defQty"), pick("inspQty"), pick("location"), c["no"], c.get("rate"))
+    foot = (("".join(chip(f, "a") + " " for f in c["flags"])) + f'<a class="lnk" data-act="sup:{esc(c["supplier"])}">Open supplier detail</a>')
+    # a photo added on the Issue Tracking record shows here too
+    detail_box(head, left, detail_actions(r, c), r or c, rec_id(r) if r else "case|" + c["no"], c["no"], "case_detail", note(foot))
 
 
 def page_issues():

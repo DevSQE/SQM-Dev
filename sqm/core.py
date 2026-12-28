@@ -143,6 +143,12 @@ SCHEMA = {
         F("repeat", "RepeatDefect", t="enum", en=["Yes", "No"], default="", al=["repeatdefectstatus", "repeat"], syn={"y": "Yes", "n": "No", "true": "Yes", "false": "No"}),
         F("sqe", "ResponsibleSQE", al=["sqe", "sqeowner"]),
         F("pic", "SupplierPIC", al=["pic", "suppliercontact"]),
+        F("rev", "Revision", al=["version", "rev"]),
+        F("location", "DetectionLocation", al=["detectedat"]),
+        F("defQty", "DefectQty", t="num", mn=0),
+        F("inspQty", "InspectedQty", t="num", mn=0),
+        F("rate", "DefectRate"),
+        F("photo", "DefectPhoto", al=["photo"]),
         F("status", "Status", t="enum", en=["Open", "Closed", "Cancelled"], default="", al=["8dstatus", "casestatus"], syn=dict(close="Closed", done="Closed", canceled="Cancelled", cancel="Cancelled", opening="Open", inprogress="Open"))]),
     "Audits": dict(key="audits", aliases=["audits", "audit", "supplieraudit"], fields=[
         F("date", "AuditDate", 1, "date", ["date"]),
