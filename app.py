@@ -14,7 +14,7 @@ st.set_page_config(page_title="Supplier Quality Management", layout="wide", init
 TODAY = dt.date.today().isoformat()
 PAGES = dict(dash="Overview", perf="Quality Performance", cases="SCAR", issues="Issue Tracking", supplier="Supplier Detail", ai="AI Insights", reports="Reports", data="Data & Settings")
 RANGES = dict(today="Today", week="This Week", month="This Month", lastMonth="Last Month", quarter="This Quarter", year="This Year", custom="Custom Date Range")
-FSEL = dict(name="Supplier Name", part="Part Number", prodCat="Product Category", plant="Plant / Factory", commodity="Commodity", sqe="SQE Owner", status="Supplier Status")
+FSEL = dict(name="Supplier Name", part="Part Number", plant="Plant / Factory", commodity="Commodity", sqe="SQE Owner")
 PG = 25  # rows per page in the long tables
 REVIEW = ["Supplier PPM and its trend (last 3-6 months)", "Defect Rate (IQC defect rate and lot rejection)", "8D / SCAR / CAPA status: open cases, overdue cases, on-time closure rate",
           "Audit results and open findings (major / minor NC)", "Compare each KPI with its target", "Decide which suppliers are priority", "Write down the action, the owner and the due date for each priority supplier"]
@@ -646,7 +646,7 @@ def page_supplier():
         st.selectbox("Supplier", list(names), format_func=names.get, key="sup_sel", on_change=lambda: ss.update(sup=ss.sup_sel), label_visibility="collapsed", width=280)
         ui.static('<span class="unit">Date range and Plant/Part/Product filters from the top bar apply here.</span>')
     S = ss.S
-    F = Q.apply_filters(ss.data, {**ss.flt, "name": "", "code": ss.sup, "commodity": "", "sqe": "", "status": ""}, S, TODAY)
+    F = Q.apply_filters(ss.data, {**ss.flt, "name": "", "code": ss.sup, "commodity": "", "sqe": ""}, S, TODAY)
     rows = Q.supplier_rows(F)
     if not rows:
         return no_data("Supplier not found.")

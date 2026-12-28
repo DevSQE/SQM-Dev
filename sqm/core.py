@@ -473,7 +473,7 @@ def make_sample(today):
 
 
 # ------------------------------------------------------------------ filters
-DEF_FILTER = dict(range="year", from_="", to="", name="", code="", part="", prodCat="", plant="", commodity="", sqe="", status="")
+DEF_FILTER = dict(range="year", from_="", to="", name="", code="", part="", plant="", commodity="", sqe="")
 
 
 def resolve_range(f, today=None):
@@ -501,7 +501,7 @@ def resolve_range(f, today=None):
 
 
 def _supplier_match(s, f):
-    return all(not f.get(k) or s[sk] == f[k] for k, sk in (("name", "name"), ("code", "code"), ("commodity", "commodity"), ("status", "status")))
+    return all(not f.get(k) or s[sk] == f[k] for k, sk in (("name", "name"), ("code", "code"), ("commodity", "commodity")))
 
 
 def _sqe_of(r, sup_map):
@@ -527,12 +527,11 @@ def apply_filters(data, f, S, today=None):
     codes = {s["code"] for s in suppliers}
     in_r = lambda d: rng["from_"] <= d <= rng["to"]
     part_ok = lambda p: not f.get("part") or p == f["part"]
-    cat_ok = lambda p: not f.get("prodCat") or (p in pi and pi[p]["prodCat"] == f["prodCat"])
     plant_ok = lambda r: not f.get("plant") or r.get("plant") == f["plant"]
-    rec = [r for r in data["rec"] if in_r(r["date"]) and r["supplier"] in codes and part_ok(r["part"]) and cat_ok(r["part"]) and plant_ok(r) and sqe_ok(r)]
-    de = [r for r in data["def"] if in_r(r["date"]) and r["supplier"] in codes and part_ok(r["part"]) and cat_ok(r["part"]) and plant_ok(r) and sqe_ok(r)]
+    rec = [r for r in data["rec"] if in_r(r["date"]) and r["supplier"] in codes and part_ok(r["part"]) and plant_ok(r) and sqe_ok(r)]
+    de = [r for r in data["def"] if in_r(r["date"]) and r["supplier"] in codes and part_ok(r["part"]) and plant_ok(r) and sqe_ok(r)]
     cases = [c for c in data["cases"] if c["supplier"] in codes and sqe_ok(c) and (not f.get("part") or c["part"] == f["part"]) and
-             (not f.get("prodCat") or not c["part"] or (c["part"] in pi and pi[c["part"]]["prodCat"] == f["prodCat"])) and c["issue"] <= rng["to"] and
+             c["issue"] <= rng["to"] and
              (c["issue"] >= rng["from_"] or c["status"] == "Open" or (c["closed"] and c["closed"] >= rng["from_"]))]
     audits = [a for a in data["audits"] if a["supplier"] in codes and a["date"] <= rng["to"] and sqe_ok(a)]
     return SimpleNamespace(range=rng, today=today, f=f, data=data, S=S, suppliers=suppliers, codes=codes, sup_map=sup_map, rec=rec, **{"def": de}, cases=cases, audits=audits, pi=pi)
@@ -545,8 +544,8 @@ def _distinct(arr, fn):
 def filter_options(data):
     rd = data["rec"] + data["def"]
     return dict(name=_distinct(data["suppliers"], lambda s: s["name"]),
-                part=_distinct(rd, lambda r: r["part"]), prodCat=_distinct(data["rec"], lambda r: r["prodCat"]), plant=_distinct(rd, lambda r: r.get("plant", "")),
-                commodity=_distinct(data["suppliers"], lambda s: s["commodity"]), sqe=_distinct(data["suppliers"] + data["def"] + data["cases"], lambda r: r["sqe"]), status=_distinct(data["suppliers"], lambda s: s["status"]))
+                part=_distinct(rd, lambda r: r["part"]), plant=_distinct(rd, lambda r: r.get("plant", "")),
+                commodity=_distinct(data["suppliers"], lambda s: s["commodity"]), sqe=_distinct(data["suppliers"] + data["def"] + data["cases"], lambda r: r["sqe"]))
 
 
 # ------------------------------------------------------------------ case logic
