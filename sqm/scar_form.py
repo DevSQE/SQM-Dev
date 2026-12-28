@@ -48,6 +48,15 @@ def defect_rate(v):
     return None, None
 
 
+def rate_cell(v):
+    """The Defect Rate cell as Excel shows it: text as typed, numbers as percent, dates that Excel made out of "1/5" as dates."""
+    if isinstance(v, dt.datetime):
+        return f"{v.day}-{v:%b}" if 2000 < v.year < 2100 else f"{v:%b}-{v.year % 100:02d}"
+    if isinstance(v, (int, float)):
+        return f"{round(v * 100, 2):g}%"
+    return re.sub(r"\s+", " ", _text(v))
+
+
 def _text(v):
     if v is None:
         return ""
@@ -103,8 +112,8 @@ def convert(rows, sheet, own_defects=True):
             notes["reply_first"] += 1
         qty, insp = defect_rate(g("Defect Rate"))
         rate, loc, pic = g("Defect Rate"), re.sub(r"\s+", " ", _text(g("Detected at"))), _text(g("Picture"))
-        more = {"Revision": _revision(g("Revision")), "DetectionLocation": DETECTED.get(norm_key(loc), loc), "DefectQty": "" if qty is None else qty, "InspectedQty": "" if insp is None else insp,
-                "DefectRate": rate if isinstance(rate, str) else "", "DefectPhoto": pic if pic.startswith("https://") else ""}
+        more = {"Revision": _revision(g("Revision")), "DetectionLocation": loc, "DefectQty": "" if qty is None else qty, "InspectedQty": "" if insp is None else insp,
+                "DefectRate": rate_cell(rate), "DefectPhoto": pic if pic.startswith("https://") else ""}
         if no in seen:
             err(n, f"SCAR No. {no} is already used on row {seen[no]}: this case is not imported, please renumber it")
         else:

@@ -190,6 +190,7 @@ def test_scar_form():
     assert [c["status"] for c in r["data"]["cases"]] == ["Closed", "Open", "Cancelled"]
     c = r["data"]["cases"][0]
     assert (c["rev"], c["location"], c["defQty"], c["inspQty"], c["rate"]) == ("1/1", "Incoming", 5, 20, "25% (5/20)")
+    assert [scar_form.rate_cell(v) for v in (0.005, 1, D("2026-01-05"), D("1980-06-01"), None)] == ["0.5%", "100%", "5-Jan", "Jun-80", ""]
     assert [c["scar"] for c in r["data"]["cases"]] == ["Late reply", "Reply on schedule", ""]
     assert [c["final"] for c in r["data"]["cases"]] == ["Closed", "Opening", "Cancelled"]
     ws.title = "SCAR"
