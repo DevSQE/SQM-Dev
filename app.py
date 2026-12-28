@@ -29,7 +29,7 @@ def init():
         ss.data = d or Q.empty_data()
         ss.S = {**Q.DEF_SET, **(s or {})}
         ss.notes = n or {}
-    for k, v in dict(page="dash", sup="", flt=dict(Q.DEF_FILTER), ver=0, exp=None, log=None, perf=dict(sort="score", dir=1), cases=dict(chip="all", step="", sel="", pg=0),
+    for k, v in dict(page="dash", sup="", flt=dict(Q.DEF_FILTER), ver=0, exp=None, log=None, perf=dict(sort="score", dir=1), cases=dict(chip="all", sel="", pg=0),
                      issues=dict(dim="type", drill=None, view="defects", pg=0, res="", sel="", v=0), rtype="monthly").items():
         ss.setdefault(k, v)
 
@@ -68,7 +68,7 @@ def set_data(d):
     ss.data = d
     ss.ver += 1
     ss.issues.update(drill=None, sel="", pg=0)
-    ss.cases.update(sel="", step="", pg=0)
+    ss.cases.update(sel="", pg=0)
     reset_filter()
 
 
@@ -90,14 +90,11 @@ def on_act(cmd, arg):
         ss.sup = arg
         go_page("supplier")
     elif cmd == "case":
-        K.update(sel=arg, chip="all", step="")
+        K.update(sel=arg, chip="all", pg=0)
         ss.case_q = ""
-        K["pg"] = 0
         go_page("cases")
     elif cmd == "chip":
         K.update(chip=arg, sel="", pg=0)
-    elif cmd == "step":
-        K.update(step="" if K["step"] == arg else arg, pg=0)
     elif cmd == "sort":
         P = ss.perf
         P.update(dir=-P["dir"]) if P["sort"] == arg else P.update(sort=arg, dir=1 if arg in ("name", "score") else -1)
@@ -133,14 +130,15 @@ def html(markup, key, **kw):
 # ----------------------------------------------------------------------------- frame: menu, title, filters, exports
 def reset_filter():
     ss.flt = dict(Q.DEF_FILTER)
-    for k in ["range", *FSEL]:
-        ss["f_" + k] = ss.flt[k]
+    ss.f_range = ss.flt["range"]
+    for k in FSEL:
+        ss["f_" + k] = []
 
 
 def filter_changed(k):
     if k == "range" and ss.f_range == "custom":
         return  # applied with the Apply Filter button, once both dates are set
-    ss.flt[k] = ss["f_" + k]
+    ss.flt[k] = ss.f_range if k == "range" else tuple(ss["f_" + k])
     ss.issues["pg"] = ss.cases["pg"] = 0
 
 
@@ -158,7 +156,7 @@ def apply_filter():
 
 def filter_text():
     r = Q.resolve_range(ss.flt, TODAY)
-    return " | ".join([f"{r['from_']} to {r['to']}"] + [f"{l}: {ss.flt[k]}" for k, l in FSEL.items() if ss.flt[k]])
+    return " | ".join([f"{r['from_']} to {r['to']}"] + [f"{l}: {', '.join(ss.flt[k])}" for k, l in FSEL.items() if ss.flt[k]])
 
 
 def frame():
@@ -185,11 +183,9 @@ def frame():
                 st.date_input("From", key="f_from", format="YYYY-MM-DD")
                 st.date_input("To", key="f_to", format="YYYY-MM-DD")
             for k, l in FSEL.items():
-                o = ["", *opts[k]]
-                if ss.flt[k] not in o:
-                    ss.flt[k] = ""
-                ss["f_" + k] = ss.flt[k]
-                st.selectbox(l, o, format_func=lambda v: v or "All", key="f_" + k, on_change=filter_changed, args=(k,))
+                ss.flt[k] = tuple(v for v in ss.flt[k] if v in opts[k])
+                ss["f_" + k] = list(ss.flt[k])
+                st.multiselect(l, opts[k], key="f_" + k, placeholder="All", on_change=filter_changed, args=(k,))
         with st.container(horizontal=True, gap="small", vertical_alignment="center"):
             if st.button("Import Excel", type="primary", key="imp_top"):
                 import_dialog()
@@ -478,16 +474,13 @@ def page_perf():
 
 
 # ----------------------------------------------------------------------------- SCAR
-D8 = ["Establish Team", "Describe Problem", "Containment", "Root Cause", "Corrective Action", "Implement & Validate", "Prevent Recurrence", "Closure & Recognition"]
 CHIPS = dict(all="All", open="Open", closed="Closed", overdue="Overdue", duesoon="Due soon", repeat="Repeat defect", flag="Has alert")
 STATE_ORDER = dict(overdue=0, duesoon=1, pending=2)
 
 
 def case_match(F, c, q):
-    k, step = ss.cases["chip"], ss.cases["step"]
+    k = ss.cases["chip"]
     ok = dict(all=True, open=c["status"] == "Open", closed=c["status"] == "Closed", overdue=c["st"]["state"] == "overdue", duesoon=c["st"]["state"] == "duesoon", repeat=is_repeat(c), flag=bool(c["flags"]))[k]
-    if step and (c["status"] != "Open" or c["step"] != step):
-        return False
     return ok and q.lower() in " ".join([c["no"], c["part"], c["problem"], c["defType"], sup_name(F, c["supplier"])]).lower()
 
 
@@ -499,19 +492,34 @@ def page_cases():
     ui.static(ui.kgrid(kpi("Total 8D", cs["total"], "cases active in period"), kpi("Open", cs["open"], f"{cs['dueSoon']} due soon", "a" if cs["open"] else "g"), kpi("Closed", cs["closed"], "", "g"),
                        kpi("Overdue", cs["overdue"], "past due date", "r" if cs["overdue"] else "g"), kpi("On-time Closure Rate", fx(cs["onTimeRate"], 0, "%"), f"Target ≥ {S['onTimeTarget']}% | n={cs['onTimeN']}", level(cs["onTimeRate"], S["onTimeTarget"], True)),
                        kpi("Avg Closure Days", fx(cs["avgClosure"], 0), "issue to actual closure"), kpi("Repeat Defect Cases", cs["repeat"], f"same supplier/part/defect within {S['repeatDays']} d", "r" if cs["repeat"] else "g")))
-    steps = '<div class="sarr">&#9656;</div>'.join(f'<div class="step{" on" if K["step"] == d else ""}{" has" if n else ""}" data-act="step:{d}"><div class="sn">{d}</div><div class="sl">{esc(l)}</div><div class="sc">{n}</div></div>' for (d, n), l in zip(cs["stepCounts"].items(), D8))
-    html(ui.card("D1-D8 Progress of Open Cases", "Number of open cases at each step | click a step to filter", f'<div class="steps">{steps}</div>'), "case_steps")
     states = [sum(c["st"]["state"] == x for c in cs["rows"]) for x in ("closed-ontime", "closed-late", "pending", "duesoon", "overdue")]
-    by = {}
-    for c in cs["rows"]:
-        by.setdefault(sup_name(F, c["supplier"]), [0, 0])[c["status"] != "Open"] += 1
-    names = sorted(by, key=lambda n: -sum(by[n]))[:10]
+    nz = lambda v: str(v) if v else ""
+
+    def count_by(fn):
+        """{group: [open, closed]}, most cases first."""
+        by = {}
+        for c in cs["rows"]:
+            by.setdefault(fn(c), [0, 0])[c["status"] != "Open"] += 1
+        return dict(sorted(by.items(), key=lambda x: -sum(x[1])))
+
+    def case_bars(key, by, top, label_len=14):
+        names = list(by)[:top]
+        ui.chart(key, names, [dict(name="Open", type="bar", color=C["amber"], data=[by[n][0] for n in names], fmt=nz), dict(name="Closed", type="bar", color=C["blue2"], data=[by[n][1] for n in names], fmt=nz)], unit="Cases", stacked=True, height=280, label_len=label_len)
+    by_sup, by_sqe, by_com = count_by(lambda c: sup_name(F, c["supplier"])), count_by(lambda c: Q.sqe_of(c, F.sup_map) or "(No SQE)"), count_by(lambda c: F.sup_map[c["supplier"]]["commodity"] or "(No commodity)")
     a, b = st.columns(2)
     with a, ui.widget_card("st", "Case Status", "Cases (count and %)", "Green closed on time, gray closed late / on track, yellow due soon, red overdue."):
         ui.donut("c_st", ["Closed on time", "Closed late", "Open - on track", "Due soon", "Overdue"], states, [C["green"], C["gray"], "#B8C2D0", C["amber"], C["red"]])
-    nz = lambda v: str(v) if v else ""
     with b, ui.widget_card("bysup", "Cases by Supplier", "Cases (max 10 suppliers)", "Stacked: open and closed cases."):
-        ui.chart("c_bysup", names, [dict(name="Open", type="bar", color=C["amber"], data=[by[n][0] for n in names], fmt=nz), dict(name="Closed", type="bar", color=C["blue2"], data=[by[n][1] for n in names], fmt=nz)], unit="Cases", stacked=True, height=250)
+        case_bars("c_bysup", by_sup, 10)
+    rest = list(by_sqe.values())[15:]
+    with ui.widget_card("bysqe", "Cases by SQE Owner", f"Cases ({min(15, len(by_sqe))} of {len(by_sqe)} SQE owners)", "Responsible SQE of each case." + (f" Not shown: {len(rest)} SQE owners with {sum(map(sum, rest))} cases in total; select them in the SQE Owner filter." if rest else "")):
+        case_bars("c_bysqe", by_sqe, 15, 24)
+    a, b = st.columns(2)
+    with a, ui.widget_card("bycom", "Cases by Commodity", "Cases", "Commodity of the supplier, the same as in the Commodity filter."):
+        case_bars("c_bycom", by_com, 10)
+    top5 = {n: sum(v) for n, v in list(by_sup.items())[:5]}
+    with b, ui.widget_card("top5", "Top 5 Suppliers by Number of SCAR", "SCAR (count and % of all)", f"Top 5 = {Q.jsround(sum(top5.values()) / cs['total'] * 100)}% of {cs['total']} cases. Cancelled cases are not counted."):
+        ui.hbar("c_top5", list(top5), list(top5.values()), cs["total"])
     alc = [a for a in al if a.get("page") == "cases"]
     if alc:
         more = f'<div class="note">... and {len(alc) - 12} more</div>' if len(alc) > 12 else ""
@@ -524,7 +532,7 @@ def page_cases():
     with ui.widget_card("track", "8D / SCAR / CAPA Tracking", f"{len(lst)} of {cs['total']} cases | click a row for details"):
         a, b = st.columns([3, 1], vertical_alignment="center")
         with a:
-            html('<div class="bar" style="margin:0">' + "".join(pill(l, "chip:" + k, K["chip"] == k) for k, l in CHIPS.items()) + (pill(f"Step {K['step']} &times;", "step:" + K["step"], True) if K["step"] else "") + "</div>", "case_chips")
+            html('<div class="bar" style="margin:0">' + "".join(pill(l, "chip:" + k, K["chip"] == k) for k, l in CHIPS.items()) + "</div>", "case_chips")
         b.text_input("Search", key="case_q", on_change=lambda: K.update(pg=0), placeholder="Search case, supplier, part...", label_visibility="collapsed")
         html(table(heads, [dict(act="case:" + c["no"], sel=c["no"] == K["sel"], cells=[f"<b>{esc(c['no'])}</b>", esc(sup_name(F, c["supplier"])), esc(c["part"] or "-"), f'<span class="small">{esc((c["problem"] or "-")[:70])}</span>', esc(c["defType"] or "-"), c["issue"], c["due"] or "-", c["closed"] or "-",
                    cell(c["st"]["label"], state_cls(c)), esc(c["sqe"] or "-"), cell(c["overdueDays"], "r") if c["overdueDays"] else "0", c["verified"], cell("Yes", "r") if is_repeat(c) else "No"]) for c in lst[K["pg"] * PG:(K["pg"] + 1) * PG]], cls="cases") + (pager_html("cpg", K["pg"], pages, len(lst)) if pages > 1 else ""), "case_tbl")
@@ -646,7 +654,7 @@ def page_supplier():
         st.selectbox("Supplier", list(names), format_func=names.get, key="sup_sel", on_change=lambda: ss.update(sup=ss.sup_sel), label_visibility="collapsed", width=280)
         ui.static('<span class="unit">Date range and Plant/Part/Product filters from the top bar apply here.</span>')
     S = ss.S
-    F = Q.apply_filters(ss.data, {**ss.flt, "name": "", "code": ss.sup, "commodity": "", "sqe": ""}, S, TODAY)
+    F = Q.apply_filters(ss.data, {**ss.flt, "name": (), "code": ss.sup, "commodity": (), "sqe": ()}, S, TODAY)
     rows = Q.supplier_rows(F)
     if not rows:
         return no_data("Supplier not found.")

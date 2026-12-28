@@ -159,7 +159,7 @@ def _short(s, n):
     return s if len(s) <= n else s[:n - 1] + ".."
 
 
-def chart(key, labels, series, unit="", unit2="", target=None, target_label="Target", target_axis=1, stacked=False, max2=None, height=260, on_click=None):
+def chart(key, labels, series, unit="", unit2="", target=None, target_label="Target", target_axis=1, stacked=False, max2=None, height=260, on_click=None, label_len=14):
     """series: dict(name, data, type='bar'|'line', color, axis=1|2, fmt). on_click(index) is called when a point is clicked."""
     many = len(labels) > 16
     fig = go.Figure()
@@ -186,9 +186,9 @@ def chart(key, labels, series, unit="", unit2="", target=None, target_label="Tar
             v.append(target)
         return max(v, default=0) * 1.12 or 1
     ax = lambda t: dict(title=dict(text=t, font=dict(size=11, color="#5F6C7B")), tickfont=dict(size=11, color="#5F6C7B"), zeroline=False, fixedrange=True)
-    fig.update_layout(height=height, margin=dict(l=8, r=8, t=8, b=8), paper_bgcolor="#fff", plot_bgcolor="#fff", font=dict(family=FONT, size=11, color="#1B2733"), barmode="stack" if stacked else "group", bargap=0.35,
-                      legend=dict(orientation="h", x=0.5, xanchor="center", y=-0.28, yanchor="top"), clickmode="event+select", dragmode=False,
-                      xaxis=dict(tickvals=xs, ticktext=[_short(str(l), 14) for l in labels], range=[-0.5, len(labels) - 0.5], showgrid=False, tickfont=dict(size=10, color="#5F6C7B"), fixedrange=True, automargin=True, showline=True, linecolor=C["grid"], zeroline=False, tickangle=-35),
+    fig.update_layout(height=height, margin=dict(l=8, r=8, t=8, b=8), paper_bgcolor="#fff", plot_bgcolor="#fff", font=dict(family=FONT, size=11, color="#1B2733"), barmode="stack" if stacked else "group", bargap=0.35 if len(labels) > 5 else 0.6,
+                      legend=dict(orientation="h", x=0.5, xanchor="center", y=0, yref="container", yanchor="bottom"), clickmode="event+select", dragmode=False,
+                      xaxis=dict(tickvals=xs, ticktext=[_short(str(l), label_len) for l in labels], range=[-0.5, len(labels) - 0.5], showgrid=False, tickfont=dict(size=10, color="#5F6C7B"), fixedrange=True, automargin=True, showline=True, linecolor=C["grid"], zeroline=False, tickangle=-35, ticklabeloverflow="allow", title=dict(text=" ", standoff=4, font=dict(size=16))),
                       yaxis=dict(range=[0, top(1)], gridcolor=C["grid"], automargin=True, tickformat=",", **ax(unit)))
     if many:
         step = -(-len(labels) // 16)
@@ -205,6 +205,15 @@ def chart(key, labels, series, unit="", unit2="", target=None, target_label="Tar
                 on_click(pts[0]["point_index"])
         kw = dict(on_select=picked, selection_mode="points")
     st.plotly_chart(fig, theme=None, key=key, config=dict(displayModeBar=False), **kw)
+
+
+def hbar(key, labels, values, total, height=280):
+    """Horizontal bars with the full names, largest on top."""
+    fig = go.Figure(go.Bar(x=values, y=list(range(len(labels))), orientation="h", marker_color=C["navy2"], text=[f"{v} ({Q.jsround(v / total * 100)}%)" for v in values], textposition="outside", textfont=dict(size=11), customdata=labels, hovertemplate="%{customdata}: %{x:,}<extra></extra>", cliponaxis=False))
+    fig.update_layout(height=height, margin=dict(l=8, r=8, t=8, b=8), paper_bgcolor="#fff", plot_bgcolor="#fff", font=dict(family=FONT, size=11, color="#1B2733"), bargap=0.4, dragmode=False,
+                      xaxis=dict(visible=False, range=[0, max(values, default=0) * 1.25 or 1], fixedrange=True),
+                      yaxis=dict(tickvals=list(range(len(labels))), ticktext=[_short(str(l), 34) for l in labels], range=[len(labels) - 0.5, -0.5], automargin=True, fixedrange=True, ticks="", tickfont=dict(size=11)))
+    st.plotly_chart(fig, theme=None, key=key, config=dict(displayModeBar=False))
 
 
 def donut(key, labels, values, colors, height=250):

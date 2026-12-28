@@ -104,8 +104,9 @@ def test_sqe_filter():
     case = lambda no, sup, sqe: dict(no=no, supplier=sup, part="P", issue="2026-10-01", due="", closed="", status="Open", sqe=sqe)
     d["cases"] = [case("1", "A", "An"), case("2", "A", "Binh"), case("3", "B", ""), case("4", "C", "An")]
     assert Q.filter_options(d)["sqe"] == ["An", "Binh"]
-    F = fx(d, sqe="Binh")
+    F = fx(d, sqe=("Binh",))
     assert [c["no"] for c in F.cases] == ["2", "3"] and F.codes == {"A", "B"}
+    assert len(fx(d, sqe=("An", "Binh")).cases) == 4 and len(fx(d, sqe=("An", "Binh"), name=("A", "C")).cases) == 3
     assert len(fx(d).cases) == 4 and Q.responsible_sqes(d, "A") == "An (1), Binh (1)"
 
 

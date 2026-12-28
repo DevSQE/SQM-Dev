@@ -24,7 +24,6 @@
 .alist{list-style:none;margin:0;padding:0}.alist li{padding:6px 10px;border-left:4px solid var(--x);background:#F8FAFC;margin-bottom:5px;font-size:12.5px;cursor:pointer}.alist li.red{border-left-color:var(--r);background:#FDF1F1}.alist li.amber{border-left-color:var(--a);background:#FFF8E6}
 .insl{padding:6px 0;border-bottom:1px solid #EAEEF3;font-size:13px}.insl .q{font-weight:600;color:var(--navy);margin-right:6px}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}.pill{font:inherit;font-size:12.5px;border:1px solid #B7C3D0;background:#fff;border-radius:16px;padding:4px 12px;cursor:pointer;color:var(--navy)}.pill.on{background:var(--navy2);color:#fff;border-color:var(--navy2)}.pill.sm{font-size:11.5px;padding:2px 9px}
-.steps{display:flex;align-items:stretch;gap:2px;overflow:auto;padding-bottom:4px}.step{flex:1;min-width:92px;border:1px solid var(--bd);border-radius:6px;padding:7px 6px;text-align:center;cursor:pointer;background:#F8FAFC}.step.has{background:#E8F0FA;border-color:#9DB9DA}.step.on{outline:2px solid var(--navy2)}.step .sn{font-weight:700;color:var(--navy)}.step .sl{font-size:10.5px;color:var(--mu);min-height:28px}.step .sc{font-size:20px;font-weight:700;color:var(--navy)}.sarr{align-self:center;color:var(--x)}
 .dgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;font-size:13px}
 .auto{margin-top:10px;font-size:13px;background:#EEF4FB;border-left:4px solid var(--blue);padding:8px 10px;border-radius:4px}
 .ins .isec{margin:8px 0;font-size:13px}.ins ul{margin:4px 0 0 18px;padding:0}.tag{display:inline-block;font-size:10px;font-weight:700;padding:1px 7px;border-radius:3px;margin-right:6px;color:#fff;vertical-align:1px}.tag.f{background:var(--navy2)}.tag.h{background:#C99100}.tag.r{background:var(--g)}.tag.c{background:var(--a);color:#3b2a00}.caut{background:#FFF8E6;padding:5px 8px;border-radius:4px}.meta{margin-top:4px;color:var(--mu)}
@@ -66,11 +65,11 @@
 .stApp:has([data-testid="stSidebar"][aria-expanded="false"]) .topbar{padding-left:60px}
 /* filter bar */
 .st-key-filters{background:#fff;border-bottom:1px solid var(--bd);padding:10px 20px;gap:8px}
-.st-key-fgrid{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.st-key-fgrid{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px}
 .st-key-fgrid>*{width:100%!important;min-width:0}
 .st-key-page{padding:16px 20px 0;gap:14px}
 [data-testid="stWidgetLabel"]{min-height:0;margin-bottom:2px}[data-testid="stWidgetLabel"] p{font-size:12px;color:var(--mu)}
-.stSelectbox [role="group"],.stSelectbox [data-baseweb="select"]>div,.stDateInput [data-baseweb="input"],.stTextInput [data-baseweb="input"],.stNumberInput [data-testid="stNumberInputContainer"],.stTextArea [data-baseweb="textarea"]{background:#fff!important;border:1px solid #C5CED8!important;border-radius:5px!important;min-height:32px}
+.stMultiSelect [data-baseweb="select"]>div,.stMultiSelect [role="group"],.stSelectbox [role="group"],.stSelectbox [data-baseweb="select"]>div,.stDateInput [data-baseweb="input"],.stTextInput [data-baseweb="input"],.stNumberInput [data-testid="stNumberInputContainer"],.stTextArea [data-baseweb="textarea"]{background:#fff!important;border:1px solid #C5CED8!important;border-radius:5px!important;min-height:32px}
 .stSelectbox [data-baseweb="select"]>div{height:32px}
 .stSelectbox [data-baseweb="select"] *,.stDateInput input,.stTextInput input,.stNumberInput input,.stTextArea textarea{font-size:14px;background-color:transparent}
 .stDateInput input,.stTextInput input,.stNumberInput input{padding:4px 8px}
@@ -94,3 +93,6 @@
 [data-testid="stSidebarContent"]{scrollbar-gutter:auto!important}
 [data-testid="stElementContainer"]:has(.topbar){position:sticky;top:0;z-index:50}
 .tw.long{max-height:600px}.tw.long th{z-index:1}
+/* filters with several values: a chip per value, the box scrolls after about two rows */
+.stMultiSelect [data-baseweb="select"]>div,.stMultiSelect [role="group"]{max-height:72px;overflow-y:auto}
+.stMultiSelect [data-tag] span{font-size:12px}

@@ -473,7 +473,7 @@ def make_sample(today):
 
 
 # ------------------------------------------------------------------ filters
-DEF_FILTER = dict(range="year", from_="", to="", name="", code="", part="", plant="", commodity="", sqe="")
+DEF_FILTER = dict(range="year", from_="", to="", name=(), code="", part=(), plant=(), commodity=(), sqe=())  # tuples: any of the values, empty = all
 
 
 def resolve_range(f, today=None):
@@ -500,11 +500,15 @@ def resolve_range(f, today=None):
     return dict(from_=f"{d.year}-01-01", to=today)
 
 
+def _picked(f, k, v):
+    return not f.get(k) or v in f[k]
+
+
 def _supplier_match(s, f):
-    return all(not f.get(k) or s[sk] == f[k] for k, sk in (("name", "name"), ("code", "code"), ("commodity", "commodity")))
+    return (not f.get("code") or s["code"] == f["code"]) and all(_picked(f, k, s[k]) for k in ("name", "commodity"))
 
 
-def _sqe_of(r, sup_map):
+def sqe_of(r, sup_map):
     return r.get("sqe") or sup_map.get(r["supplier"], {}).get("sqe", "")
 
 
@@ -521,16 +525,16 @@ def apply_filters(data, f, S, today=None):
     for r in data["rec"]:
         pi[r["part"]] = dict(desc=r["desc"], prodCat=r["prodCat"])
     sup_map = {s["code"]: s for s in data["suppliers"]}
-    sqe_ok = lambda r: not f.get("sqe") or _sqe_of(r, sup_map) == f["sqe"]  # audits and receiving have no SQE of their own
+    sqe_ok = lambda r: _picked(f, "sqe", sqe_of(r, sup_map))  # audits and receiving have no SQE of their own
     with_sqe = {r["supplier"] for r in data["def"] + data["cases"] if sqe_ok(r)}
-    suppliers = [s for s in data["suppliers"] if _supplier_match(s, f) and (not f.get("sqe") or s["sqe"] == f["sqe"] or s["code"] in with_sqe)]
+    suppliers = [s for s in data["suppliers"] if _supplier_match(s, f) and (_picked(f, "sqe", s["sqe"]) or s["code"] in with_sqe)]
     codes = {s["code"] for s in suppliers}
     in_r = lambda d: rng["from_"] <= d <= rng["to"]
-    part_ok = lambda p: not f.get("part") or p == f["part"]
-    plant_ok = lambda r: not f.get("plant") or r.get("plant") == f["plant"]
+    part_ok = lambda p: _picked(f, "part", p)
+    plant_ok = lambda r: _picked(f, "plant", r.get("plant"))
     rec = [r for r in data["rec"] if in_r(r["date"]) and r["supplier"] in codes and part_ok(r["part"]) and plant_ok(r) and sqe_ok(r)]
     de = [r for r in data["def"] if in_r(r["date"]) and r["supplier"] in codes and part_ok(r["part"]) and plant_ok(r) and sqe_ok(r)]
-    cases = [c for c in data["cases"] if c["supplier"] in codes and sqe_ok(c) and (not f.get("part") or c["part"] == f["part"]) and
+    cases = [c for c in data["cases"] if c["supplier"] in codes and sqe_ok(c) and part_ok(c["part"]) and
              c["issue"] <= rng["to"] and
              (c["issue"] >= rng["from_"] or c["status"] == "Open" or (c["closed"] and c["closed"] >= rng["from_"]))]
     audits = [a for a in data["audits"] if a["supplier"] in codes and a["date"] <= rng["to"] and sqe_ok(a)]
@@ -672,7 +676,7 @@ def trend_worse(Fx, code):
     S, to, f, d = Fx.S, Fx.range["to"], Fx.f, Fx.data
 
     def mk(a, b):
-        ok = lambda r: r["supplier"] == code and a <= r["date"] <= b and (not f.get("part") or r["part"] == f["part"]) and (not f.get("plant") or r.get("plant") == f["plant"])
+        ok = lambda r: r["supplier"] == code and a <= r["date"] <= b and _picked(f, "part", r["part"]) and _picked(f, "plant", r.get("plant"))
         return ppm_of(_sum([x for x in d["def"] if ok(x)], lambda x: x["defQty"]), _sum([x for x in d["rec"] if ok(x)], lambda x: x["recQty"]))
 
     cur = mk(add_days(to, -89), to)
@@ -821,7 +825,7 @@ def _monthly_over(Fx, code, n):
         a = add_months_start(end, -i)
         b = end if i == 0 else month_end(a)
         frm = month_start(end) if i == 0 else a
-        ok = lambda r: r["supplier"] == code and frm <= r["date"] <= b and (not f.get("part") or r["part"] == f["part"]) and (not f.get("plant") or r.get("plant") == f["plant"])
+        ok = lambda r: r["supplier"] == code and frm <= r["date"] <= b and _picked(f, "part", r["part"]) and _picked(f, "plant", r.get("plant"))
         p = ppm_of(_sum([x for x in d["def"] if ok(x)], lambda x: x["defQty"]), _sum([x for x in d["rec"] if ok(x)], lambda x: x["recQty"]))
         if p is not None and p > S["ppmTarget"]:
             count += 1
