@@ -143,6 +143,7 @@ def test_scar_form():
     d = r["data"]["def"][0]
     assert (d["part"], d["rev"], d["type"], d["plant"], d["defQty"], d["inspQty"], d["sqe"]) == ("111", "1/1", "Wrong Part / Mix-up", "TC5-CC", 5, 20, "An")
     assert [c["status"] for c in r["data"]["cases"]] == ["Closed", "Open", "Cancelled"]
+    assert [c["final"] for c in r["data"]["cases"]] == ["Closed", "Opening", "Cancelled"]
     assert [(c["replied"], c["closed"] or "") for c in r["data"]["cases"][:2]] == [("2026-10-05", "2026-10-05"), ("2026-10-12", "")]
 
 
