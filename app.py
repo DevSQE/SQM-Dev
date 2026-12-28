@@ -104,6 +104,9 @@ def on_act(cmd, arg):
         I["pg"] = max(0, I["pg"] + int(arg))
     elif cmd == "cpg":
         K["pg"] = max(0, K["pg"] + int(arg))
+    elif cmd == "drill":  # a row of the Top 5 table; the same row again clears the filter
+        same = I["drill"] == (I["dim"], arg)
+        I.update(drill=None if same else (I["dim"], arg), pg=0, sel="", v=I["v"] + 1)
     elif cmd == "undrill":
         I.update(drill=None, pg=0, v=I["v"] + 1)
     elif cmd == "defect":
@@ -649,13 +652,13 @@ def page_issues():
                        kpi("Rejected lots", lm["rej"], fx(lm["lotRej"], 1, "%"), "r" if lm["rej"] else "g"), kpi("AOD lots", lm["aod"], fx(lm["aodRate"], 1, "%"), "a" if lm["aod"] else "g")))
 
     def pick(i):
-        I.update(drill=(dim, p["rows"][i]["label"]), pg=0)
+        I.update(drill=(dim, p["rows"][i]["label"]), pg=0, sel="", v=I["v"] + 1)  # new chart key: the next click counts again
     with ui.widget_card("ipar", "Pareto Analysis", f"Defect qty (pcs) | {period(F)}"):
         html('<div class="bar" style="margin:0">' + "".join(pill(l, "dim:" + k, dim == k) for k, l in DIMN.items()) + "</div>", "iss_dims")
         a, b = st.columns([1.5, 1])
         with a:
             ui.pareto_chart(f"c_ipar_{I['v']}", p, pick, 300)
-            ui.static(note(f"Bars: defect qty (left axis, value above bar). Line: cumulative % (right axis). Click a bar to drill down to the defect list. Showing top 10 of {len(p['rows'])}."))
+            ui.static(note(f"Bars: defect qty (left axis, value above bar). Line: cumulative % (right axis). Click a bar or a Top 5 row to list its records below. Showing top 10 of {len(p['rows'])}."))
         with b:
             if top:
                 spread = f"Only {p['n80']} categor{'y' if p['n80'] == 1 else 'ies'} cause 80% of the defects, so improvement effort can be concentrated." if p["n80"] <= 3 else f"Defects are spread over {len(p['rows'])} categories; {p['n80']} make up 80%."
@@ -664,7 +667,8 @@ def page_issues():
                     auto += f"<br><b>CAUTION:</b> only {p['total']} defect pcs in the period; the ranking can change with a few more defects."
             else:
                 auto = "No defect records in the period."
-            ui.static(table(["#", "Top 5 " + DIMN[dim], "Qty", "%", "Cum %"], [[i, esc(r["label"]), n0(r["qty"]), f"{r['pct']:.1f}%", f"{r['cum']:.1f}%"] for i, r in enumerate(p["rows"][:5], 1)], (2, 3, 4), "mini") + f'<div class="auto">{auto}</div>')
+            top5 = [dict(act="drill:" + r["label"], sel=drill == (dim, r["label"]), cells=[i, esc(r["label"]), n0(r["qty"]), f"{r['pct']:.1f}%", f"{r['cum']:.1f}%"]) for i, r in enumerate(p["rows"][:5], 1)]
+            html(table(["#", "Top 5 " + DIMN[dim], "Qty", "%", "Cum %"], top5, (2, 3, 4), "mini") + f'<div class="auto">{auto}</div>', "iss_top5")
     case_by = {c["no"]: c for c in cs["rows"]}
     lst = [r for r in defs if not drill or Q.DIMS[drill[0]][1](r, F) == drill[1]]
     heads = ["Date", "Supplier Code", "Supplier Name", "Part Number", "Revision", "Part Description", "Lot Number", "Defect Type", "Defect Description", "Defect Qty", "Inspected Qty", "Defect Rate", "Severity", "Detection Location", "Responsible SQE", "8D Status"]
