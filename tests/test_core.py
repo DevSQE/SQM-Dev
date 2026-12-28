@@ -63,6 +63,7 @@ def test_case_logic():
     st = Q.case_state(c, T, S)
     assert st["state"] == "overdue" and st["overdueDays"] == 7
     assert "No root cause" in Q.case_flags(c, T, S, set())
+    assert Q.case_state({**c, "replied": "2026-11-08"}, T, S)["state"] == "replied"
     cl = {**c, "status": "Closed", "closed": "2026-11-06"}
     assert Q.case_state(cl, T, S)["state"] == "closed-late"
 
@@ -127,8 +128,8 @@ def test_scar_form():
     D = lambda s: dt.datetime.fromisoformat(s)
     assert [scar_form.defect_rate(v) for v in ("25% (5/20)", "1/10 (10%)", "73.6% (12,000/16,304)", "5pcs", 1, D("2026-01-05"), "20% (1/5) & 40% (10/25)", "5-6 pcs/Shift", "100%(5%)")] == \
         [(5, 20), (1, 10), (12000, 16304), (5, None)] + [(None, None)] * 5
-    head = ["SCAR No.", "Start time", "Name", "Occurrence Date", "Detected at", "Organization Code", "Vendor Code", "Vendor Name", "Defect Category", "Classification", "Defect Rate", "Commodity", "Part Number", "Revision", "Defect Description", "Request Reply Date", "Actual Reply Date", "Final status", "Repeat Issue"]
-    row = lambda no, code, rate, status, reply=None: [no, D("2026-10-02T08:00"), "An (VN.QM)", D("2026-10-01"), "Incoming", "TC5-CC 2F", code, "Alpha", "Wrong part/ Mix-up", "Major (defect rate)", rate, "Plastic", "111/222", D("2026-01-01"), "x", D("2026-10-09"), reply, status, "NO"]
+    head = ["SCAR No.", "Start time", "Name", "Occurrence Date", "Detected at", "Organization Code", "Vendor Code", "Vendor Name", "Defect Category", "Classification", "Defect Rate", "Commodity", "Part Number", "Revision", "Defect Description", "Request Reply Date", "Actual Reply Date", "Final status", "Repeat Issue", "SCAR status"]
+    row = lambda no, code, rate, status, reply=None: [no, D("2026-10-02T08:00"), "An (VN.QM)", D("2026-10-01"), "Incoming", "TC5-CC 2F", code, "Alpha", "Wrong part/ Mix-up", "Major (defect rate)", rate, "Plastic", "111/222", D("2026-01-01"), "x", D("2026-10-09"), reply, status, "NO", {"Closed": "Late reply", "Opening": "Reply on schedule"}.get(status, "") if no != "A-5" else ""]
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Form1"
@@ -143,6 +144,7 @@ def test_scar_form():
     d = r["data"]["def"][0]
     assert (d["part"], d["rev"], d["type"], d["plant"], d["defQty"], d["inspQty"], d["sqe"]) == ("111", "1/1", "Wrong Part / Mix-up", "TC5-CC", 5, 20, "An")
     assert [c["status"] for c in r["data"]["cases"]] == ["Closed", "Open", "Cancelled"]
+    assert [c["scar"] for c in r["data"]["cases"]] == ["Late reply", "Reply on schedule", ""]
     assert [c["final"] for c in r["data"]["cases"]] == ["Closed", "Opening", "Cancelled"]
     assert [(c["replied"], c["closed"] or "") for c in r["data"]["cases"][:2]] == [("2026-10-05", "2026-10-05"), ("2026-10-12", "")]
 

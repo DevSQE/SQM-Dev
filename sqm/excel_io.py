@@ -155,8 +155,8 @@ def export_full_excel(Fx, rows, cs, al, ins, notes=None, sample=False):
     flds = [f for f in Q.SCHEMA["Defects"]["fields"] if f["k"] != "photo"]
     _write(w, [f["l"] for f in flds], [[r.get(f["k"]) for f in flds] for r in getattr(Fx, "def")])
     w = wb.create_sheet("Cases")
-    _write(w, ["Case", "Type", "Supplier", "Part", "Issue date", "Due", "Replied", "Closed", "Final status", "Step", "Status", "State", "Overdue days", "Flags", "Repeat"],
-           [[c["no"], c["type"], Fx.sup_map.get(c["supplier"], {}).get("name", c["supplier"]), c["part"], c["issue"], c["due"], c.get("replied"), c["closed"], c.get("final"), c["step"], c["status"], c["st"]["label"], c["overdueDays"], "; ".join(c["flags"]), "Yes" if c["repeatFlag"] else ""] for c in cs["rows"]])
+    _write(w, ["Case", "Type", "Supplier", "Part", "Issue date", "Due", "Replied", "Closed", "Final status", "SCAR status", "Step", "Status", "State", "Overdue days", "Flags", "Repeat"],
+           [[c["no"], c["type"], Fx.sup_map.get(c["supplier"], {}).get("name", c["supplier"]), c["part"], c["issue"], c["due"], c.get("replied"), c["closed"], c.get("final"), c.get("scar"), c["step"], c["status"], c["st"]["label"], c["overdueDays"], "; ".join(c["flags"]), "Yes" if c["repeatFlag"] else ""] for c in cs["rows"]])
     w = wb.create_sheet("Audits")
     _write(w, [f["l"] for f in Q.SCHEMA["Audits"]["fields"]], [[r.get(f["k"]) for f in Q.SCHEMA["Audits"]["fields"]] for r in Fx.audits])
     w = wb.create_sheet("Alerts")

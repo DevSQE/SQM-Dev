@@ -130,6 +130,7 @@ SCHEMA = {
         F("due", "ResponseDueDate", t="date", al=["duedate", "targetdate"]),
         F("replied", "ActualReplyDate", t="date", al=["actualreply", "replydate"]),
         F("final", "FinalStatus"),
+        F("scar", "SCARStatus"),
         F("closed", "ActualClosureDate", t="date", al=["closuredate", "closeddate"]),
         F("step", "CurrentDStep", t="enum", en=["D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8"], al=["dstep", "currentstep", "step"], fn=_step_fn),
         F("rootCause", "RootCause", al=["rootcauseanalysis"]),
@@ -576,6 +577,8 @@ def case_state(c, today, S):
         if late:
             return dict(state="closed-late", label="Closed late", color="gray", lateDays=diff_days(c["closed"], c["due"]))
         return dict(state="closed-ontime", label="Closed on time", color="green")
+    if c.get("replied"):  # answered but not closed: the SCAR form no longer counts it as overdue
+        return dict(state="replied", label="Replied, not closed", color="gray")
     if c["due"]:
         dd = diff_days(c["due"], today)
         if dd < 0:

@@ -331,6 +331,15 @@ def state_cls(c):
     return {"closed-ontime": "g", "overdue": "r", "duesoon": "a"}.get(c["st"]["state"], "x")
 
 
+def scar_cell(c):
+    """SCAR status exactly as written in the imported file; the app's own status when the file has none."""
+    t = c.get("scar")
+    if not t:
+        return cell(c["st"]["label"], state_cls(c))
+    low = t.lower()
+    return cell(t, "r" if "overdue" in low else "a" if "late" in low or "expiry" in low else "g" if "on schedule" in low else "x")
+
+
 def ppm_cell(v):
     return "-" if v is None else cell(n0(v), level(v, ss.S["ppmTarget"]))
 
@@ -497,7 +506,7 @@ def page_perf():
 
 # ----------------------------------------------------------------------------- SCAR
 CHIPS = dict(all="All", open="Open", closed="Closed", overdue="Overdue", duesoon="Due soon", repeat="Repeat defect", flag="Has alert")
-STATE_ORDER = dict(overdue=0, duesoon=1, pending=2)
+STATE_ORDER = dict(overdue=0, duesoon=1, pending=2, replied=2)
 
 
 def case_match(F, c, q):
@@ -514,7 +523,7 @@ def page_cases():
     ui.static(ui.kgrid(kpi("Total 8D", cs["total"], "cases active in period"), kpi("Open", cs["open"], f"{cs['dueSoon']} due soon", "a" if cs["open"] else "g"), kpi("Closed", cs["closed"], "", "g"),
                        kpi("Overdue", cs["overdue"], "past due date", "r" if cs["overdue"] else "g"), kpi("On-time Closure Rate", fx(cs["onTimeRate"], 0, "%"), f"Target ≥ {S['onTimeTarget']}% | n={cs['onTimeN']}", level(cs["onTimeRate"], S["onTimeTarget"], True)),
                        kpi("Avg Closure Days", fx(cs["avgClosure"], 0), "issue to actual closure"), kpi("Repeat Defect Cases", cs["repeat"], f"same supplier/part/defect within {S['repeatDays']} d", "r" if cs["repeat"] else "g")))
-    states = [sum(c["st"]["state"] == x for c in cs["rows"]) for x in ("closed-ontime", "closed-late", "pending", "duesoon", "overdue")]
+    states = [sum(c["st"]["state"] == x for c in cs["rows"]) for x in ("closed-ontime", "closed-late", "pending", "replied", "duesoon", "overdue")]
     nz = lambda v: str(v) if v else ""
 
     def count_by(fn):
@@ -530,7 +539,7 @@ def page_cases():
     by_sup, by_sqe, by_com = count_by(lambda c: sup_name(F, c["supplier"])), count_by(lambda c: Q.sqe_of(c, F.sup_map) or "(No SQE)"), count_by(lambda c: F.sup_map[c["supplier"]]["commodity"] or "(No commodity)")
     a, b = st.columns(2)
     with a, ui.widget_card("st", "Case Status", "Cases (count and %)", "Green closed on time, gray closed late / on track, yellow due soon, red overdue."):
-        ui.donut("c_st", ["Closed on time", "Closed late", "Open - on track", "Due soon", "Overdue"], states, [C["green"], C["gray"], "#B8C2D0", C["amber"], C["red"]])
+        ui.donut("c_st", ["Closed on time", "Closed late", "Open - on track", "Replied, not closed", "Due soon", "Overdue"], states, [C["green"], C["gray"], "#B8C2D0", C["blue2"], C["amber"], C["red"]])
     with b, ui.widget_card("bysup", "Cases by Supplier", "Cases (max 10 suppliers)", "Stacked: open and closed cases."):
         case_bars("c_bysup", by_sup, 10)
     rest = list(by_sqe.values())[15:]
@@ -548,7 +557,7 @@ def page_cases():
         html(ui.card("Case Alerts", str(len(alc)), ui.alert_list(alc[:12], lambda a: "case:" + a["no"] if a.get("no") else None) + more), "case_alerts")
     q = (ss.get("case_q") or "").strip()
     lst = sorted([c for c in cs["rows"] if case_match(F, c, q)], key=lambda c: (STATE_ORDER.get(c["st"]["state"], 3), -c["overdueDays"], c["due"] or "9"))
-    heads = ["8D Number", "Supplier Name", "Part Number", "Problem Description", "Defect Type", "Issue Date", "Response Due", "Actual Reply", "Actual Closure", "Final Status", "8D Status", "Responsible SQE", "Overdue Days", "Effectiveness", "Repeat Defect"]
+    heads = ["8D Number", "Supplier Name", "Part Number", "Problem Description", "Defect Type", "Issue Date", "Response Due", "Actual Reply", "Actual Closure", "Final Status", "SCAR Status", "Responsible SQE", "Overdue Days", "Effectiveness", "Repeat Defect"]
     pages = max(1, -(-len(lst) // PG))
     K["pg"] = min(K["pg"], pages - 1)
     with ui.widget_card("track", "8D / SCAR / CAPA Tracking", f"{len(lst)} of {cs['total']} cases | click a row for details"):
@@ -557,14 +566,14 @@ def page_cases():
             html('<div class="bar" style="margin:0">' + "".join(pill(l, "chip:" + k, K["chip"] == k) for k, l in CHIPS.items()) + "</div>", "case_chips")
         b.text_input("Search", key="case_q", on_change=lambda: K.update(pg=0), placeholder="Search case, supplier, part...", label_visibility="collapsed")
         html(table(heads, [dict(act="case:" + c["no"], sel=c["no"] == K["sel"], cells=[f"<b>{esc(c['no'])}</b>", esc(sup_name(F, c["supplier"])), esc(c["part"] or "-"), f'<span class="small">{esc((c["problem"] or "-")[:70])}</span>', esc(c["defType"] or "-"), c["issue"], c["due"] or "-", c.get("replied") or "-", c["closed"] or "-", esc(c.get("final") or "-"),
-                   cell(c["st"]["label"], state_cls(c)), esc(c["sqe"] or "-"), cell(c["overdueDays"], "r") if c["overdueDays"] else "0", c["verified"], cell("Yes", "r") if is_repeat(c) else "No"]) for c in lst[K["pg"] * PG:(K["pg"] + 1) * PG]], cls="cases") + (pager_html("cpg", K["pg"], pages, len(lst)) if pages > 1 else ""), "case_tbl")
+                   scar_cell(c), esc(c["sqe"] or "-"), cell(c["overdueDays"], "r") if c["overdueDays"] else "0", c["verified"], cell("Yes", "r") if is_repeat(c) else "No"]) for c in lst[K["pg"] * PG:(K["pg"] + 1) * PG]], cls="cases") + (pager_html("cpg", K["pg"], pages, len(lst)) if pages > 1 else ""), "case_tbl")
     c = next((c for c in cs["rows"] if c["no"] == K["sel"]), None)
     if c:
         miss = '<span class="bad">Not provided</span>'
         html(ui.card(f"Case {c['no']} - {sup_name(F, c['supplier'])}", f"{esc(c['type'])} | {chip(c['st']['label'], state_cls(c))}",
                      f'<div class="dgrid"><div><b>Problem</b><br>{esc(c["problem"] or "-")}</div><div><b>Root cause (D4)</b><br>{esc(c["rootCause"]) or miss}</div><div><b>Corrective action (D5/D6)</b><br>{esc(c["corrective"]) or miss}</div>'
                      f'<div><b>Alerts</b><br>{" ".join(chip(f, "a") for f in c["flags"]) or "None"}</div></div>' + note(f'<a class="lnk" data-act="sup:{esc(c["supplier"])}">Open supplier detail</a>')), "case_detail", scroll=c["no"])
-    set_export("cases", heads, [[c["no"], sup_name(F, c["supplier"]), c["part"], c["problem"], c["defType"], c["issue"], c["due"], c.get("replied"), c["closed"], c.get("final"), c["st"]["label"], c["sqe"], c["overdueDays"], c["verified"], "Yes" if is_repeat(c) else "No"] for c in lst])
+    set_export("cases", heads, [[c["no"], sup_name(F, c["supplier"]), c["part"], c["problem"], c["defType"], c["issue"], c["due"], c.get("replied"), c["closed"], c.get("final"), c.get("scar") or c["st"]["label"], c["sqe"], c["overdueDays"], c["verified"], "Yes" if is_repeat(c) else "No"] for c in lst])
 
 
 # ----------------------------------------------------------------------------- Issue Tracking
@@ -788,7 +797,7 @@ FORM = [("SQE Owner filter", "Defects and cases: Responsible SQE of the record (
         ("IQC Defect Rate %", "Sum of Receiving.IQCDefectQty / Sum of Receiving.InspectedQty x 100.", "Default 0.5%"),
         ("Lot Rejection Rate %", "Lots with LotResult = Rejected / all lots received x 100. AOD lots are counted separately and are not rejections.", "Default 2%"),
         ("8D On-time Closure %", "Closed cases closed on or before ResponseDueDate / closed cases that have a due date x 100.", "Default 90%"),
-        ("Avg Closure Days", "Average of (ActualClosureDate - IssueDate) over closed cases.", ""), ("Overdue 8D", "Open case with ResponseDueDate before today. Overdue days = today - due date.", ""),
+        ("Avg Closure Days", "Average of (ActualClosureDate - IssueDate) over closed cases.", ""), ("Overdue 8D", "Open case without a supplier reply and with ResponseDueDate before today. Overdue days = today - due date.", ""),
         ("Due soon", "Open case due within the due-soon window (default 7 days).", ""), ("Repeat defect", "RepeatDefect = Yes, or an earlier case with the same supplier + part + defect type within the repeat window (default 365 days).", ""),
         ("Component score", "100 if the value is at or better than target, falling linearly to 0 at 4x target (PPM, lot rejection). 8D component = on-time %. Audit component = latest audit score.", ""),
         ("Scorecard score", "Weighted average of available components (default PPM 40, lot rejection 20, 8D 20, audit 20). Missing components are excluded and weights are renormalized.", "A ≥ 90, B ≥ 80, C ≥ 70, else D"),
