@@ -16,6 +16,7 @@ PAGES = dict(dash="Overview", perf="Quality Performance", cases="SCAR", issues="
 RANGES = dict(today="Today", week="This Week", month="This Month", lastMonth="Last Month", quarter="This Quarter", year="This Year", custom="Custom Date Range")
 FSEL = dict(name="Supplier Name", part="Part Number", plant="Plant / Factory", commodity="Commodity", sqe="SQE Owner")
 PG = 25  # rows per page in the long tables
+CASE_PG = 10  # rows per page in the SCAR tracking table
 REVIEW = ["Supplier PPM and its trend (last 3-6 months)", "Defect Rate (IQC defect rate and lot rejection)", "8D / SCAR / CAPA status: open cases, overdue cases, on-time closure rate",
           "Audit results and open findings (major / minor NC)", "Compare each KPI with its target", "Decide which suppliers are priority", "Write down the action, the owner and the due date for each priority supplier"]
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -584,7 +585,7 @@ def page_cases():
     q = (ss.get("case_q") or "").strip()
     lst = sorted([c for c in cs["rows"] if case_match(F, c, q)], key=lambda c: (STATE_ORDER.get(c["st"]["state"], 3), -c["overdueDays"], c["due"] or "9"))
     heads = ["8D Number", "Supplier Name", "Part Number", "Problem Description", "Defect Type", "Issue Date", "Response Due", "Actual Reply", "Actual Closure", "Final Status", "SCAR Status", "Responsible SQE", "Overdue Days", "Effectiveness", "Repeat Defect"]
-    pages = max(1, -(-len(lst) // PG))
+    pages = max(1, -(-len(lst) // CASE_PG))
     K["pg"] = min(K["pg"], pages - 1)
     with ui.widget_card("track", "8D / SCAR / CAPA Tracking", f"{len(lst)} of {cs['total']} cases | click a row for details"):
         a, b = st.columns([3, 1], vertical_alignment="center")
@@ -592,7 +593,7 @@ def page_cases():
             html('<div class="bar" style="margin:0">' + "".join(pill(l, "chip:" + k, K["chip"] == k) for k, l in CHIPS.items()) + "</div>", "case_chips")
         b.text_input("Search", key="case_q", on_change=lambda: K.update(pg=0), placeholder="Search case, supplier, part...", label_visibility="collapsed")
         html(table(heads, [dict(act="case:" + c["no"], sel=c["no"] == K["sel"], cells=[f"<b>{esc(c['no'])}</b>", esc(sup_name(F, c["supplier"])), esc(c["part"] or "-"), f'<span class="small">{esc((c["problem"] or "-")[:70])}</span>', esc(c["defType"] or "-"), c["issue"], c["due"] or "-", c.get("replied") or "-", c["closed"] or "-", esc(c.get("final") or "-"),
-                   scar_cell(c), esc(c["sqe"] or "-"), cell(c["overdueDays"], "r") if c["overdueDays"] else "0", c["verified"], cell("Yes", "r") if is_repeat(c) else "No"]) for c in lst[K["pg"] * PG:(K["pg"] + 1) * PG]], cls="cases") + (pager_html("cpg", K["pg"], pages, len(lst)) if pages > 1 else ""), "case_tbl")
+                   scar_cell(c), esc(c["sqe"] or "-"), cell(c["overdueDays"], "r") if c["overdueDays"] else "0", c["verified"], cell("Yes", "r") if is_repeat(c) else "No"]) for c in lst[K["pg"] * CASE_PG:(K["pg"] + 1) * CASE_PG]], cls="cases") + (pager_html("cpg", K["pg"], pages, len(lst)) if pages > 1 else ""), "case_tbl")
     c = next((c for c in cs["rows"] if c["no"] == K["sel"]), None)
     if c:
         miss = '<span class="bad">Not provided</span>'
