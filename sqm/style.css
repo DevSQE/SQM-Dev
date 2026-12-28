@@ -96,3 +96,6 @@
 /* filters with several values: a chip per value, the box scrolls after about two rows */
 .stMultiSelect [data-baseweb="select"]>div,.stMultiSelect [role="group"]{max-height:72px;overflow-y:auto}
 .stMultiSelect [data-tag] span{font-size:12px}
+/* case detail on Issue Tracking */
+.st-key-detail{border:1px solid var(--bd);border-radius:6px;padding:12px;background:#FBFCFD}.st-key-detail .dleft>div{margin-bottom:4px}.st-key-detail .dleft .pre{display:inline}
+.st-key-photo_add button{border:1px dashed var(--navy2)!important}

@@ -1,10 +1,12 @@
 """Run:  python tests/test_core.py   (or pytest)"""
 import sys, os, io
 import datetime as dt
+import tempfile
+import PIL.Image
 import importlib.util
 import openpyxl
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from sqm import core as Q, reports as RP, excel_io as X, scar_form
+from sqm import core as Q, reports as RP, excel_io as X, scar_form, store
 
 S = dict(Q.DEF_SET)
 T = "2026-11-12"
@@ -104,6 +106,22 @@ def test_pdf_chinese_and_short_conclusions():
     assert text is None or "廣州華元機械" in text
     many = next(c for c in R["conclusions"] if "high-risk" in c or "high risk" in c)
     assert many.count(",") <= 6
+
+
+def test_added_photo(tmp_path=None):
+    old = store.PATH
+    store.PATH = os.path.join(tempfile.mkdtemp(), "data", "sqm_data.json")
+    try:
+        raw = io.BytesIO()
+        PIL.Image.new("RGBA", (3000, 100)).save(raw, "PNG")
+        small = store.shrink_photo(raw.getvalue())
+        assert PIL.Image.open(io.BytesIO(small)).size == (1600, 53)
+        store.save_photo("k|1", small)
+        assert store.load_photo("k|1") == small and store.load_photo("k|2") is None
+        store.wipe()
+        assert store.load_photo("k|1") is None
+    finally:
+        store.PATH = old
 
 
 def test_template_roundtrip():

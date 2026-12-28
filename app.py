@@ -30,7 +30,7 @@ def init():
         ss.S = {**Q.DEF_SET, **(s or {})}
         ss.notes = n or {}
     for k, v in dict(page="dash", sup="", flt=dict(Q.DEF_FILTER), ver=0, exp=None, log=None, perf=dict(sort="score", dir=1), cases=dict(chip="all", sel="", pg=0),
-                     issues=dict(dim="type", drill=None, view="defects", pg=0, res="", sel="", v=0), rtype="monthly").items():
+                     issues=dict(dim="type", drill=None, pg=0, sel="", v=0), rtype="monthly").items():
         ss.setdefault(k, v)
 
 
@@ -100,10 +100,6 @@ def on_act(cmd, arg):
         P.update(dir=-P["dir"]) if P["sort"] == arg else P.update(sort=arg, dir=1 if arg in ("name", "score") else -1)
     elif cmd == "dim":
         I.update(dim=arg, drill=None, pg=0, v=I["v"] + 1)
-    elif cmd == "view":
-        I.update(view=arg, pg=0)
-    elif cmd == "res":
-        I.update(res=arg, pg=0)
     elif cmd == "pg":
         I["pg"] = max(0, I["pg"] + int(arg))
     elif cmd == "cpg":
@@ -285,7 +281,7 @@ def set_data_later(d):
 
 @st.dialog("Clear all data?")
 def clear_dialog():
-    st.write("This removes all imported data, SQE notes and report comments. Keep your source Excel file.")
+    st.write("This removes all imported data, added photos, SQE notes and report comments. Keep your source Excel file.")
     if st.button("Clear everything", key="clear_yes"):
         ss.notes, ss.log = {}, None
         store.wipe()
@@ -411,7 +407,7 @@ def page_dash():
         ui.donut("c_pie", ["Accepted", "Rejected", "AOD"], [lm["acc"], lm["rej"], lm["aod"]], [C["green"], C["red"], C["amber"]], 280)
 
     def drill(i):
-        ss.issues.update(dim="type", drill=("type", pt["rows"][i]["label"]), view="defects", pg=0)
+        ss.issues.update(dim="type", drill=("type", pt["rows"][i]["label"]), pg=0)
         go_page("issues")
     with c, ui.widget_card("par", "Defect Pareto by Type", "Defect qty (pcs) and cumulative %", f"Largest: {esc(pt['rows'][0]['label'])} ({pt['rows'][0]['pct']:.1f}%). Top 5 = {pt['top5Share']:.0f}% of defects. Click a bar to see its records." if pt["rows"] else "No defects in period."):
         ui.pareto_chart("c_par", pt, drill)
@@ -584,17 +580,60 @@ def rec_id(r):
     return f"{Q.KEY_FNS['def'](r)}|{r['defQty']}"  # two records can differ only in quantity
 
 
-def defect_detail(F, r, case_by):
+@st.dialog("Add photo")
+def photo_dialog(r, key):
+    up = st.file_uploader("Picture of the defect", type=["png", "jpg", "jpeg", "webp"])
+    if up is None:
+        return
+    try:
+        data = store.shrink_photo(up.getvalue())
+    except Exception:
+        return st.error("This file is not a picture that can be read.")
+    st.image(data)
+    if st.button("Save photo", type="primary"):
+        if is_sample():
+            r["_photo"] = data  # sample data is never written to disk
+        else:
+            store.save_photo(key, data)
+        st.rerun()
+
+
+def remove_photo(r, key):
+    r.pop("_photo", None)
+    store.delete_photo(key)
+
+
+def photo_area(r):
+    key = rec_id(r)
+    data = (None if is_sample() else store.load_photo(key)) or r.get("_photo")
+    if data:
+        ui.static(f'<img class="dphoto" alt="Defect photo" src="{ui.photo_uri(data)}">')
+    elif str(r.get("photo") or "").startswith("https://"):
+        ui.static(f'<div class="nophoto"><a class="lnk" href="{esc(r["photo"])}" target="_blank" rel="noopener">Open picture (SharePoint)</a></div>')
+    with st.container(horizontal=True, key="photo_btns"):
+        if st.button("+ Add photo" if not data else "Change photo", key="photo_add", width="content" if data else "stretch"):
+            photo_dialog(r, key)
+        if data:
+            st.button("Remove photo", key="photo_del", on_click=remove_photo, args=(r, key))
+
+
+def defect_detail(F, r, case_by, scroll):
     c = case_by.get(r["eightd"]) or {}
     pre = lambda v: f'<div class="pre">{esc(X.clean_action(v))}</div>' if X.clean_action(v) else '<div class="pre na">Not provided</div>'
     rate = f"{r['defQty'] / r['inspQty'] * 100:.2f}%" if r["inspQty"] else "-"
-    photo = f'<img class="dphoto" alt="Defect photo" src="{ui.photo_uri(r["_photo"])}">' if r.get("_photo") else f'<div class="nophoto"><a class="lnk" href="{esc(r["photo"])}" target="_blank" rel="noopener">Open picture (SharePoint)</a></div>' if str(r.get("photo") or "").startswith("https://") else '<div class="nophoto">No photo</div>'
     line = lambda l, v: f"<div><b>{l}:</b> {v}</div>"
-    return (f'<div class="chd"><h3>Case Detail</h3><span class="unit">{esc(r["date"])} | {esc(r["type"])} | {ui.sev_chip(r["severity"])}</span><button class="btn sm" data-act="closedetail">Close</button></div><div class="dcase"><div class="dleft">'
-            + line("Supplier", esc(sup_name(F, r["supplier"]))) + line("Part No", esc(r["part"]) + (f" ({esc(r['rev'])})" if r["rev"] else "")) + line("Issue", f'<span class="pre">{esc(r["ddesc"] or r["type"])}</span>')
-            + line("Defect Qty", n0(r["defQty"]) + (f" of {n0(r['inspQty'])} inspected" if r["inspQty"] else "")) + line("Defect Rate", rate) + line("Detect at", esc(r["location"] or "-")) + line("SCAR No", esc(r["eightd"] or "-")) + photo
-            + '</div><div class="dright"><div class="dh">Containment Action</div><div class="dsub">Short term action</div>' + pre(r.get("shortTerm")) + '<div class="dsub">Lesson learned</div>' + pre(r.get("lesson"))
-            + '<div class="dh">Root Cause</div>' + pre(r.get("rootCause") or c.get("rootCause")) + '<div class="dh">Corrective Action</div>' + pre(r.get("improve") or c.get("corrective")) + "</div></div>")
+    left = (line("Supplier", esc(sup_name(F, r["supplier"]))) + line("Part No", esc(r["part"]) + (f" ({esc(r['rev'])})" if r["rev"] else "")) + line("Issue", f'<span class="pre">{esc(r["ddesc"] or r["type"])}</span>')
+            + line("Defect Qty", n0(r["defQty"]) + (f" of {n0(r['inspQty'])} inspected" if r["inspQty"] else "")) + line("Defect Rate", rate) + line("Detect at", esc(r["location"] or "-")) + line("SCAR No", esc(r["eightd"] or "-")))
+    right = ('<div class="dh">Containment Action</div><div class="dsub">Short term action</div>' + pre(r.get("shortTerm")) + '<div class="dsub">Lesson learned</div>' + pre(r.get("lesson"))
+             + '<div class="dh">Root Cause</div>' + pre(r.get("rootCause") or c.get("rootCause")) + '<div class="dh">Corrective Action</div>' + pre(r.get("improve") or c.get("corrective")))
+    with st.container(key="detail"):
+        html(f'<div class="chd"><h3>Case Detail</h3><span class="unit">{esc(r["date"])} | {esc(r["type"])} | {ui.sev_chip(r["severity"])}</span><button class="btn sm" data-act="closedetail">Close</button></div>', "iss_detail", scroll=scroll)
+        a, b = st.columns([1, 1.1])
+        with a:
+            ui.static(f'<div class="dleft">{left}</div>')
+            photo_area(r)
+        with b:
+            ui.static(f'<div class="dright">{right}</div>')
 
 
 def page_issues():
@@ -610,7 +649,7 @@ def page_issues():
                        kpi("Rejected lots", lm["rej"], fx(lm["lotRej"], 1, "%"), "r" if lm["rej"] else "g"), kpi("AOD lots", lm["aod"], fx(lm["aodRate"], 1, "%"), "a" if lm["aod"] else "g")))
 
     def pick(i):
-        I.update(drill=(dim, p["rows"][i]["label"]), view="defects", pg=0)
+        I.update(drill=(dim, p["rows"][i]["label"]), pg=0)
     with ui.widget_card("ipar", "Pareto Analysis", f"Defect qty (pcs) | {period(F)}"):
         html('<div class="bar" style="margin:0">' + "".join(pill(l, "dim:" + k, dim == k) for k, l in DIMN.items()) + "</div>", "iss_dims")
         a, b = st.columns([1.5, 1])
@@ -626,50 +665,33 @@ def page_issues():
             else:
                 auto = "No defect records in the period."
             ui.static(table(["#", "Top 5 " + DIMN[dim], "Qty", "%", "Cum %"], [[i, esc(r["label"]), n0(r["qty"]), f"{r['pct']:.1f}%", f"{r['cum']:.1f}%"] for i, r in enumerate(p["rows"][:5], 1)], (2, 3, 4), "mini") + f'<div class="auto">{auto}</div>')
-    is_def = I["view"] == "defects"
-    case_by, detail, scroll = {c["no"]: c for c in cs["rows"]}, "", None
-    if is_def:
-        lst = [r for r in defs if not drill or Q.DIMS[drill[0]][1](r, F) == drill[1]]
-        heads = ["Date", "Supplier Code", "Supplier Name", "Part Number", "Revision", "Part Description", "Lot Number", "Defect Type", "Defect Description", "Defect Qty", "Inspected Qty", "Defect Rate", "Severity", "Detection Location", "Responsible SQE", "8D Status"]
+    case_by = {c["no"]: c for c in cs["rows"]}
+    lst = [r for r in defs if not drill or Q.DIMS[drill[0]][1](r, F) == drill[1]]
+    heads = ["Date", "Supplier Code", "Supplier Name", "Part Number", "Revision", "Part Description", "Lot Number", "Defect Type", "Defect Description", "Defect Qty", "Inspected Qty", "Defect Rate", "Severity", "Detection Location", "Responsible SQE", "8D Status"]
 
-        def values(r):
-            c = case_by.get(r["eightd"])
-            return [r["date"], r["supplier"], sup_name(F, r["supplier"]), r["part"], r["rev"], r["desc"], r["lot"], r["type"], r["ddesc"], r["defQty"], r["inspQty"] or "", f"{r['defQty'] / r['inspQty'] * 100:.2f}%" if r["inspQty"] else "", r["severity"], r["location"],
-                    r["sqe"] or F.sup_map.get(r["supplier"], {}).get("sqe", ""), f"{c['st']['label']} ({c['no']})" if c else r["eightd"] or "No 8D"]
+    def values(r):
+        c = case_by.get(r["eightd"])
+        return [r["date"], r["supplier"], sup_name(F, r["supplier"]), r["part"], r["rev"], r["desc"], r["lot"], r["type"], r["ddesc"], r["defQty"], r["inspQty"] or "", f"{r['defQty'] / r['inspQty'] * 100:.2f}%" if r["inspQty"] else "", r["severity"], r["location"],
+                r["sqe"] or F.sup_map.get(r["supplier"], {}).get("sqe", ""), f"{c['st']['label']} ({c['no']})" if c else r["eightd"] or "No 8D"]
 
-        def row(r):
-            v, k = [esc(x) for x in values(r)], rec_id(r)
-            v[2], v[8], v[12] = link(r["supplier"], sup_name(F, r["supplier"])), f'<span class="small">{v[8]}</span>', ui.sev_chip(r["severity"])
-            return dict(cells=v, act="defect:" + k, sel=k == I["sel"])
-        num, name = (9, 10, 11), "defect_records"
-        rec = next((r for r in defs if rec_id(r) == I["sel"]), None) if I["sel"] else None
-        if rec:
-            detail, scroll = f'<div class="card detail">{defect_detail(F, rec, case_by)}</div>', I["sel"]
-        else:
-            detail = '<div class="note hint">Click a row to see its detail (containment, root cause, corrective action, photo).</div>'
-    else:
-        def in_drill(r):
-            return not drill or dict(supplier=sup_name(F, r["supplier"]), part=r["part"]).get(drill[0], drill[1]) == drill[1]
-        lst = [r for r in F.rec if (not I["res"] or r["result"] == I["res"]) and in_drill(r)]
-        heads = ["Date", "Supplier Code", "Supplier Name", "Part Number", "Lot Number", "Received Qty", "Inspected Qty", "IQC Defect Qty", "Defect Rate", "Lot Result"]
-        values = lambda r: [r["date"], r["supplier"], sup_name(F, r["supplier"]), r["part"], r["lot"], r["recQty"], r["inspQty"] or "", r["iqcDef"] or 0, f"{r['iqcDef'] / r['inspQty'] * 100:.2f}%" if r["inspQty"] else "", r["result"]]
-        row = lambda r: [*[esc(x) for x in values(r)[:-1]], chip(r["result"], dict(Accepted="g", Rejected="r").get(r["result"], "a"))]
-        num, name = (5, 6, 7, 8), "receiving_lots"
+    def row(r):
+        v, k = [esc(x) for x in values(r)], rec_id(r)
+        v[2], v[8], v[12] = link(r["supplier"], sup_name(F, r["supplier"])), f'<span class="small">{v[8]}</span>', ui.sev_chip(r["severity"])
+        return dict(cells=v, act="defect:" + k, sel=k == I["sel"])
+    rec = next((r for r in defs if rec_id(r) == I["sel"]), None) if I["sel"] else None
     lst = sorted(lst, key=lambda r: r["date"], reverse=True)
     pages = max(1, -(-len(lst) // PG))
     I["pg"] = min(I["pg"], pages - 1)
-    bar = pill("Defect records", "view:defects", is_def) + pill("Receiving lots", "view:lots", not is_def)
-    if not is_def:
-        bar += "".join(pill(r or "All results", "res:" + r, I["res"] == r, True) for r in ("", "Accepted", "Rejected", "AOD"))
-    if drill:
-        bar += pill("Clear drill-down &times;", "undrill", True)
     pager = pager_html("pg", I["pg"], pages, len(lst))
-    with ui.widget_card("records", f"Drill-down: {DIMN[drill[0]]} = {drill[1]}" if drill else "Detailed Records", "Defect records" if is_def else "Receiving lots (Accepted / Rejected / AOD)"):
-        html(f'<div class="bar" style="margin:0">{bar}</div>', "iss_bar", scroll="|".join(drill) if drill else None)
-        if detail:
-            html(detail, "iss_detail", scroll=scroll)
-        html(table(heads, [row(r) for r in lst[I["pg"] * PG:(I["pg"] + 1) * PG]], num) + pager, "iss_tbl")
-    set_export(name, heads, [values(r) for r in lst])
+    with ui.widget_card("records", f"Drill-down: {DIMN[drill[0]]} = {drill[1]}" if drill else "Detailed Records", "Defect records"):
+        if drill:
+            html(f'<div class="bar" style="margin:0">{pill("Clear drill-down &times;", "undrill", True)}</div>', "iss_bar", scroll="|".join(drill))
+        if rec:
+            defect_detail(F, rec, case_by, I["sel"])
+        else:
+            ui.static('<div class="note hint">Click a row to see its detail (containment, root cause, corrective action, photo).</div>')
+        html(table(heads, [row(r) for r in lst[I["pg"] * PG:(I["pg"] + 1) * PG]], (9, 10, 11)) + pager, "iss_tbl")
+    set_export("defect_records", heads, [values(r) for r in lst])
 
 
 # ----------------------------------------------------------------------------- Supplier Detail
@@ -834,7 +856,7 @@ def restore_defaults():
 def page_data():
     d = ss.data
     state = chip("SAMPLE DATA loaded", "a") if is_sample() else chip("Imported data", "g") if d["suppliers"] else chip("No data")
-    with ui.widget_card("data", "Data", state, "Import accepts .xlsx with sheets Suppliers, Receiving, Defects, Cases, Audits (any subset), or the SUPPLIER ISSUE COLLECT DATA FORM as it is (cases from sheet SCAR, defect records from sheet Issue Tracking). Invalid rows are rejected with row-level messages; valid rows are imported. Sample data is never saved; defect photos are kept for the current session only."):
+    with ui.widget_card("data", "Data", state, "Import accepts .xlsx with sheets Suppliers, Receiving, Defects, Cases, Audits (any subset), or the SUPPLIER ISSUE COLLECT DATA FORM as it is (cases from sheet SCAR, defect records from sheet Issue Tracking). Invalid rows are rejected with row-level messages; valid rows are imported. Sample data is never saved; pictures inside an import file are kept for the current session only, photos added in Issue Tracking are saved on the server."):
         ui.static(ui.kgrid(*[kpi(l, n0(len(d[k])), "rows") for l, k in (("Suppliers", "suppliers"), ("Receiving", "rec"), ("Defects", "def"), ("Cases", "cases"), ("Audits", "audits"))]))
         with st.container(horizontal=True):
             if st.button("Import Excel", type="primary", key="imp_data"):
