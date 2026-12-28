@@ -1,7 +1,9 @@
 """Run:  python tests/test_core.py   (or pytest)"""
 import sys, os, io
+import datetime as dt
+import openpyxl
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from sqm import core as Q, reports as RP, excel_io as X
+from sqm import core as Q, reports as RP, excel_io as X, scar_form
 
 S = dict(Q.DEF_SET)
 T = "2026-11-12"
@@ -91,8 +93,31 @@ def test_reports_and_exports():
 
 
 def test_template_roundtrip():
-    rows, photos, ign = X.read_workbook(io.BytesIO(X.template_bytes()))
-    assert set(rows) == set(Q.SCHEMA) and "Lookups" in ign
+    b = X.read_workbook(io.BytesIO(X.template_bytes()))
+    assert set(b["rows"]) == set(Q.SCHEMA) and "Lookups" in b["ignored"]
+
+
+
+def test_scar_form():
+    D = lambda s: dt.datetime.fromisoformat(s)
+    assert [scar_form.defect_rate(v) for v in ("25% (5/20)", "1/10 (10%)", "73.6% (12,000/16,304)", "5pcs", 1, D("2026-01-05"), "20% (1/5) & 40% (10/25)", "5-6 pcs/Shift", "100%(5%)")] == \
+        [(5, 20), (1, 10), (12000, 16304), (5, None)] + [(None, None)] * 5
+    head = ["SCAR No.", "Start time", "Name", "Occurrence Date", "Detected at", "Organization Code", "Vendor Code", "Vendor Name", "Defect Category", "Classification", "Defect Rate", "Commodity", "Part Number", "Revision", "Defect Description", "Request Reply Date", "Actual Reply Date", "Final status", "Repeat Issue"]
+    row = lambda no, code, rate, status, reply=None: [no, D("2026-10-02T08:00"), "An (VN.QM)", D("2026-10-01"), "Incoming", "TC5-CC 2F", code, "Alpha", "Wrong part/ Mix-up", "Major (defect rate)", rate, "Plastic", "111/222", D("2026-01-01"), "x", D("2026-10-09"), reply, status, "NO"]
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Form1"
+    for r in (["Tracking list"], head, row("A-1", 1234, "25% (5/20)", "Closed", D("2026-10-05")), row("A-2", 1234, 1, "Opening"), row("A-3", 1234, "2pcs", "Cancelled"), row("A-1", 5678, "2pcs", None), row("A-5", 111222333, "2pcs", "Closed")):
+        ws.append(r)
+    f = io.BytesIO()
+    wb.save(f)
+    b = X.read_workbook(io.BytesIO(f.getvalue()))
+    r = Q.import_workbook(b["rows"], None, "replace", T)
+    assert not r["errors"] and r["counts"] == {"suppliers": 2, "def": 2, "cases": 3}, r
+    assert [e["row"] for e in b["errors"]] == [6, 7]
+    d = r["data"]["def"][0]
+    assert (d["part"], d["rev"], d["type"], d["plant"], d["defQty"], d["inspQty"], d["sqe"]) == ("111", "1/1", "Wrong Part / Mix-up", "TC5-CC", 5, 20, "An")
+    assert [c["status"] for c in r["data"]["cases"]] == ["Closed", "Open", "Cancelled"]
 
 
 if __name__ == "__main__":

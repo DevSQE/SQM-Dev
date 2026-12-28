@@ -15,6 +15,7 @@ TODAY = dt.date.today().isoformat()
 PAGES = dict(dash="Overview", perf="Quality Performance", cases="SCAR", issues="Issue Tracking", supplier="Supplier Detail", ai="AI Insights", reports="Reports", data="Data & Settings")
 RANGES = dict(today="Today", week="This Week", month="This Month", lastMonth="Last Month", quarter="This Quarter", year="This Year", custom="Custom Date Range")
 FSEL = dict(name="Supplier Name", code="Supplier Code", category="Supplier Category", part="Part Number", prodCat="Product Category", plant="Plant / Factory", commodity="Commodity", sqe="SQE Owner", status="Supplier Status")
+PG = 25  # rows per page in the long tables
 REVIEW = ["Supplier PPM and its trend (last 3-6 months)", "Defect Rate (IQC defect rate and lot rejection)", "8D / SCAR / CAPA status: open cases, overdue cases, on-time closure rate",
           "Audit results and open findings (major / minor NC)", "Compare each KPI with its target", "Decide which suppliers are priority", "Write down the action, the owner and the due date for each priority supplier"]
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -28,7 +29,7 @@ def init():
         ss.data = d or Q.empty_data()
         ss.S = {**Q.DEF_SET, **(s or {})}
         ss.notes = n or {}
-    for k, v in dict(page="dash", sup="", flt=dict(Q.DEF_FILTER), ver=0, exp=None, log=None, perf=dict(sort="score", dir=1), cases=dict(chip="all", step="", sel=""),
+    for k, v in dict(page="dash", sup="", flt=dict(Q.DEF_FILTER), ver=0, exp=None, log=None, perf=dict(sort="score", dir=1), cases=dict(chip="all", step="", sel="", pg=0),
                      issues=dict(dim="type", drill=None, view="defects", pg=0, res="", sel="", v=0), rtype="monthly").items():
         ss.setdefault(k, v)
 
@@ -67,7 +68,7 @@ def set_data(d):
     ss.data = d
     ss.ver += 1
     ss.issues.update(drill=None, sel="", pg=0)
-    ss.cases.update(sel="", step="")
+    ss.cases.update(sel="", step="", pg=0)
     reset_filter()
 
 
@@ -91,11 +92,12 @@ def on_act(cmd, arg):
     elif cmd == "case":
         K.update(sel=arg, chip="all", step="")
         ss.case_q = ""
+        K["pg"] = 0
         go_page("cases")
     elif cmd == "chip":
-        K.update(chip=arg, sel="")
+        K.update(chip=arg, sel="", pg=0)
     elif cmd == "step":
-        K["step"] = "" if K["step"] == arg else arg
+        K.update(step="" if K["step"] == arg else arg, pg=0)
     elif cmd == "sort":
         P = ss.perf
         P.update(dir=-P["dir"]) if P["sort"] == arg else P.update(sort=arg, dir=1 if arg in ("name", "score") else -1)
@@ -107,6 +109,8 @@ def on_act(cmd, arg):
         I.update(res=arg, pg=0)
     elif cmd == "pg":
         I["pg"] = max(0, I["pg"] + int(arg))
+    elif cmd == "cpg":
+        K["pg"] = max(0, K["pg"] + int(arg))
     elif cmd == "undrill":
         I.update(drill=None, pg=0, v=I["v"] + 1)
     elif cmd == "defect":
@@ -137,7 +141,7 @@ def filter_changed(k):
     if k == "range" and ss.f_range == "custom":
         return  # applied with the Apply Filter button, once both dates are set
     ss.flt[k] = ss["f_" + k]
-    ss.issues["pg"] = 0
+    ss.issues["pg"] = ss.cases["pg"] = 0
 
 
 def apply_filter():
@@ -148,7 +152,7 @@ def apply_filter():
         if a > b:
             return st.toast("From date must be on or before To date.", icon="⚠️")
         ss.flt.update(range="custom", from_=a.isoformat(), to=b.isoformat())
-    ss.issues["pg"] = 0
+    ss.issues["pg"] = ss.cases["pg"] = 0
     st.toast("Filter applied.")
 
 
@@ -225,7 +229,7 @@ def export_buttons(slot):
 # ----------------------------------------------------------------------------- import / clear dialogs
 @st.dialog("Import Excel", width="large")
 def import_dialog():
-    up = st.file_uploader("Excel file with sheets Suppliers, Receiving, Defects, Cases, Audits (any subset)", type=["xlsx"])
+    up = st.file_uploader("Excel file: the import template (sheets Suppliers, Receiving, Defects, Cases, Audits, any subset) or the SUPPLIER ISSUE COLLECT DATA FORM", type=["xlsx"])
     if up is None:
         return
     sig = (up.name, up.size, up.file_id)
@@ -234,12 +238,14 @@ def import_dialog():
             ss.imp, ss.imp_sig = X.read_workbook(io.BytesIO(up.getvalue())), sig
         except Exception as e:
             return st.error(f"Could not read this file: {e}")
-    rows, photos, ignored = ss.imp
+    book = ss.imp
+    rows, photos, ignored = book["rows"], book["photos"], book["ignored"]
     if not rows:
-        return st.error("No recognizable sheets. Expected: Suppliers, Receiving, Defects, Cases, Audits (download the template on the Data & Settings page).")
+        return st.error("No recognizable sheets. Expected: Suppliers, Receiving, Defects, Cases, Audits (download the template on the Data & Settings page), or the SUPPLIER ISSUE COLLECT DATA FORM.")
     fresh = is_sample() or not ss.data["suppliers"]
     mode = st.radio("Import mode", ["replace", "merge"], index=0 if fresh else 1, format_func=dict(replace="Replace all data", merge="Merge (update rows with the same key, add new rows)").get)
     res = Q.import_workbook(rows, ss.data if mode == "merge" else None, mode, TODAY)
+    res["errors"], res["warnings"] = book["errors"] + res["errors"], book["warnings"] + res["warnings"]
     total = sum(res["counts"].values())
     msg = lambda a, n: '<ul class="elist">' + "".join(f"<li>{esc(e['sheet'])}{' row ' + str(e['row']) if e['row'] else ''}: {esc(e['msg'])}</li>" for e in a[:n]) + (f"<li>... and {len(a) - n} more</li>" if len(a) > n else "") + "</ul>"
     ui.static(ui.kgrid(*[kpi(Q.KEYS.get(k, k), n0(v), "valid rows") for k, v in res["counts"].items()])
@@ -321,6 +327,11 @@ def name_cell(r):
 
 def sup_name(F, code):
     return F.sup_map.get(code, {}).get("name", code)
+
+
+def pager_html(cmd, pg, pages, n):
+    off = lambda x: " disabled" if x else ""
+    return f'<div class="pager"><button class="btn sm" data-act="{cmd}:-1"{off(pg <= 0)}>Previous</button><span>Page {pg + 1} of {pages} ({n} rows)</span><button class="btn sm" data-act="{cmd}:1"{off(pg >= pages - 1)}>Next</button></div>'
 
 
 def is_repeat(c):
@@ -508,14 +519,16 @@ def page_cases():
     q = (ss.get("case_q") or "").strip()
     lst = sorted([c for c in cs["rows"] if case_match(F, c, q)], key=lambda c: (STATE_ORDER.get(c["st"]["state"], 3), -c["overdueDays"], c["due"] or "9"))
     heads = ["8D Number", "Supplier Name", "Part Number", "Problem Description", "Defect Type", "Issue Date", "Response Due", "Actual Closure", "D-Step", "8D Status", "Responsible SQE", "Supplier PIC", "Overdue Days", "Effectiveness", "Repeat Defect"]
+    pages = max(1, -(-len(lst) // PG))
+    K["pg"] = min(K["pg"], pages - 1)
     step = lambda c: "D8" if c["status"] == "Closed" else c["step"]
     with ui.widget_card("track", "8D / SCAR / CAPA Tracking", f"{len(lst)} of {cs['total']} cases | click a row for details"):
         a, b = st.columns([3, 1], vertical_alignment="center")
         with a:
             html('<div class="bar" style="margin:0">' + "".join(pill(l, "chip:" + k, K["chip"] == k) for k, l in CHIPS.items()) + (pill(f"Step {K['step']} &times;", "step:" + K["step"], True) if K["step"] else "") + "</div>", "case_chips")
-        b.text_input("Search", key="case_q", placeholder="Search case, supplier, part...", label_visibility="collapsed")
+        b.text_input("Search", key="case_q", on_change=lambda: K.update(pg=0), placeholder="Search case, supplier, part...", label_visibility="collapsed")
         html(table(heads, [dict(act="case:" + c["no"], sel=c["no"] == K["sel"], cells=[f"<b>{esc(c['no'])}</b>", esc(sup_name(F, c["supplier"])), esc(c["part"] or "-"), f'<span class="small">{esc((c["problem"] or "-")[:70])}</span>', esc(c["defType"] or "-"), c["issue"], c["due"] or "-", c["closed"] or "-",
-                   step(c), cell(c["st"]["label"], state_cls(c)), esc(c["sqe"] or "-"), esc(c["pic"] or "-"), cell(c["overdueDays"], "r") if c["overdueDays"] else "0", c["verified"], cell("Yes", "r") if is_repeat(c) else "No"]) for c in lst], cls="cases"), "case_tbl")
+                   step(c), cell(c["st"]["label"], state_cls(c)), esc(c["sqe"] or "-"), esc(c["pic"] or "-"), cell(c["overdueDays"], "r") if c["overdueDays"] else "0", c["verified"], cell("Yes", "r") if is_repeat(c) else "No"]) for c in lst[K["pg"] * PG:(K["pg"] + 1) * PG]], cls="cases") + (pager_html("cpg", K["pg"], pages, len(lst)) if pages > 1 else ""), "case_tbl")
     c = next((c for c in cs["rows"] if c["no"] == K["sel"]), None)
     if c:
         miss = '<span class="bad">Not provided</span>'
@@ -527,7 +540,6 @@ def page_cases():
 
 # ----------------------------------------------------------------------------- Issue Tracking
 DIMN = dict(type="Defect Type", supplier="Supplier", part="Part Number", process="Process", location="Defect Location")
-PG = 25
 
 
 def rec_id(r):
@@ -538,7 +550,7 @@ def defect_detail(F, r, case_by):
     c = case_by.get(r["eightd"]) or {}
     pre = lambda v: f'<div class="pre">{esc(X.clean_action(v))}</div>' if X.clean_action(v) else '<div class="pre na">Not provided</div>'
     rate = f"{r['defQty'] / r['inspQty'] * 100:.2f}%" if r["inspQty"] else "-"
-    photo = f'<img class="dphoto" alt="Defect photo" src="{ui.photo_uri(r["_photo"])}">' if r.get("_photo") else '<div class="nophoto">No photo</div>'
+    photo = f'<img class="dphoto" alt="Defect photo" src="{ui.photo_uri(r["_photo"])}">' if r.get("_photo") else f'<div class="nophoto"><a class="lnk" href="{esc(r["photo"])}" target="_blank" rel="noopener">Open picture (SharePoint)</a></div>' if str(r.get("photo") or "").startswith("https://") else '<div class="nophoto">No photo</div>'
     line = lambda l, v: f"<div><b>{l}:</b> {v}</div>"
     return (f'<div class="chd"><h3>Case Detail</h3><span class="unit">{esc(r["date"])} | {esc(r["type"])} | {ui.sev_chip(r["severity"])}</span><button class="btn sm" data-act="closedetail">Close</button></div><div class="dcase"><div class="dleft">'
             + line("Supplier", esc(sup_name(F, r["supplier"]))) + line("Part No", esc(r["part"]) + (f" ({esc(r['rev'])})" if r["rev"] else "")) + line("Issue", f'<span class="pre">{esc(r["ddesc"] or r["type"])}</span>')
@@ -608,13 +620,12 @@ def page_issues():
     lst = sorted(lst, key=lambda r: r["date"], reverse=True)
     pages = max(1, -(-len(lst) // PG))
     I["pg"] = min(I["pg"], pages - 1)
-    off = lambda x: " disabled" if x else ""
     bar = pill("Defect records", "view:defects", is_def) + pill("Receiving lots", "view:lots", not is_def)
     if not is_def:
         bar += "".join(pill(r or "All results", "res:" + r, I["res"] == r, True) for r in ("", "Accepted", "Rejected", "AOD"))
     if drill:
         bar += pill("Clear drill-down &times;", "undrill", True)
-    pager = f'<div class="pager"><button class="btn sm" data-act="pg:-1"{off(I["pg"] <= 0)}>Previous</button><span>Page {I["pg"] + 1} of {pages} ({len(lst)} rows)</span><button class="btn sm" data-act="pg:1"{off(I["pg"] >= pages - 1)}>Next</button></div>'
+    pager = pager_html("pg", I["pg"], pages, len(lst))
     with ui.widget_card("records", f"Drill-down: {DIMN[drill[0]]} = {drill[1]}" if drill else "Detailed Records", "Defect records" if is_def else "Receiving lots (Accepted / Rejected / AOD)"):
         html(f'<div class="bar" style="margin:0">{bar}</div>', "iss_bar", scroll="|".join(drill) if drill else None)
         if detail:
@@ -784,7 +795,7 @@ def restore_defaults():
 def page_data():
     d = ss.data
     state = chip("SAMPLE DATA loaded", "a") if is_sample() else chip("Imported data", "g") if d["suppliers"] else chip("No data")
-    with ui.widget_card("data", "Data", state, "Import accepts .xlsx with sheets Suppliers, Receiving, Defects, Cases, Audits (any subset). Invalid rows are rejected with row-level messages; valid rows are imported. Sample data is never saved; defect photos are kept for the current session only."):
+    with ui.widget_card("data", "Data", state, "Import accepts .xlsx with sheets Suppliers, Receiving, Defects, Cases, Audits (any subset), or the SUPPLIER ISSUE COLLECT DATA FORM as it is. Invalid rows are rejected with row-level messages; valid rows are imported. Sample data is never saved; defect photos are kept for the current session only."):
         ui.static(ui.kgrid(*[kpi(l, n0(len(d[k])), "rows") for l, k in (("Suppliers", "suppliers"), ("Receiving", "rec"), ("Defects", "def"), ("Cases", "cases"), ("Audits", "audits"))]))
         with st.container(horizontal=True):
             if st.button("Import Excel", type="primary", key="imp_data"):
@@ -797,6 +808,9 @@ def page_data():
         L = ss.log
         items = "".join(f"<li>{esc(e['sheet'])}{' row ' + str(e['row']) if e['row'] else ''}: {esc(e['msg'])}</li>" for e in L["errors"][:50] + L["warnings"][:20])
         ui.static(ui.card("Last Import Log", f"{esc(L['file'])} | {L['at']}", note((f'<b class="bad">{len(L["errors"])} rejected row(s)</b>' if L["errors"] else '<b class="good">No errors</b>') + f", {len(L['warnings'])} warning(s).") + (f'<ul class="elist">{items}</ul>' if items else "")))
+        if items:
+            st.download_button("Download full import log (CSV)", pd.DataFrame([dict(type=t, sheet=e["sheet"], row=e["row"] or "", message=e["msg"]) for t, k in (("rejected", "errors"), ("warning", "warnings")) for e in L[k]]).to_csv(index=False).encode("utf-8-sig"),
+                               file_name=f"SQM_import_log_{TODAY}.csv", mime="text/csv", on_click="ignore")
     with ui.widget_card("set", "Targets, Weights and Rules", "Editable. All KPIs and charts recalculate immediately"):
         for col, (g, fields) in zip(st.columns(4), SETF.items()):
             with col:

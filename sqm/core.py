@@ -311,7 +311,7 @@ def _post(sheet, r, warnings, row):
 
 
 KEY_FNS = dict(suppliers=lambda r: r["code"], rec=lambda r: "|".join(str(r[k]) for k in ("date", "supplier", "part", "lot")),
-               **{"def": lambda r: "|".join(str(r[k]) for k in ("date", "supplier", "part", "lot", "type", "ddesc"))},
+               **{"def": lambda r: "|".join(str(r[k]) for k in ("date", "supplier", "part", "lot", "type", "ddesc", "eightd"))},
                cases=lambda r: r["no"], audits=lambda r: "|".join(str(r[k]) for k in ("date", "supplier", "type")))
 
 

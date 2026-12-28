@@ -93,3 +93,4 @@
 [data-testid="stSidebarContent"],[data-testid="stSidebarUserContent"]{padding:0!important}
 [data-testid="stSidebarContent"]{scrollbar-gutter:auto!important}
 [data-testid="stElementContainer"]:has(.topbar){position:sticky;top:0;z-index:50}
+.tw.long{max-height:600px}.tw.long th{z-index:1}

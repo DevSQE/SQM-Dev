@@ -1,7 +1,7 @@
 """Excel import (with photo extraction), import template and exports (Excel + PDF)."""
 from __future__ import annotations
 import io, re, zipfile, datetime as dt
-from . import core as Q
+from . import core as Q, scar_form
 
 HIDE_RE = re.compile(r"^\s*[-\u2022*\u2013]?\s*(demand|tti['\u2019]?s?\s*capa|on the way|tti stock|supplier stock)\b", re.I)
 
@@ -39,11 +39,17 @@ def _rows_of(ws):
 
 
 def read_workbook(file_like):
-    """-> (rows_by_sheet, photos_by_row_key). Unrecognised sheets are ignored (reported)."""
+    """-> dict(rows by template sheet, photos by Excel row, ignored sheets, errors, warnings). Accepts the import template or the SCAR form."""
     from openpyxl import load_workbook
     raw = file_like.read() if hasattr(file_like, "read") else open(file_like, "rb").read()
     wb = load_workbook(io.BytesIO(raw), data_only=True)
     rows, ignored = {}, []
+    if not any(_sheet_for(ws.title) for ws in wb.worksheets):
+        for ws in wb.worksheets:
+            vals = list(ws.iter_rows(values_only=True))
+            if scar_form.find_header(vals) is not None:
+                rows, errors, warnings = scar_form.convert(vals, ws.title)
+                return dict(rows=rows, photos={}, ignored=[], errors=errors, warnings=warnings)
     for ws in wb.worksheets:
         sn = _sheet_for(ws.title)
         if sn:
@@ -51,7 +57,7 @@ def read_workbook(file_like):
         else:
             ignored.append(ws.title)
     photos = _extract_photos(raw, wb)
-    return rows, photos, ignored
+    return dict(rows=rows, photos=photos, ignored=ignored, errors=[], warnings=[])
 
 
 def _extract_photos(raw, wb):

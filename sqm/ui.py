@@ -127,7 +127,7 @@ def table(heads, rows, num=(), cls=""):
         body.append(f"<tr{a}>" + "".join(f"<td{right(i)}>{c}</td>" for i, c in enumerate(r["cells"])) + "</tr>")
     if not body:
         body = [f'<tr><td colspan="{len(heads)}" class="empty">No data for the selected filters.</td></tr>']
-    return f'<div class="tw"><table class="t {cls}"><thead><tr>{th}</tr></thead><tbody>{"".join(body)}</tbody></table></div>'
+    return f'<div class="tw{" long" if len(body) > 40 else ""}"><table class="t {cls}"><thead><tr>{th}</tr></thead><tbody>{"".join(body)}</tbody></table></div>'
 
 
 def alert_list(items, act=lambda a: None):
