@@ -40,7 +40,7 @@ def ctx_for(data, flt, S, today, rng):
     Fx = Q.apply_filters(data, {**flt, "range": "custom", "from_": rng["from_"], "to": rng["to"]}, S, today)
     rows, cs = Q.supplier_rows(Fx), Q.case_stats(Fx)
     lm = Q.lot_metrics(Fx.rec)
-    dq = sum(x["defQty"] for x in getattr(Fx, "def"))
+    dq = Q.defect_qty(data, Fx.rec, getattr(Fx, "def"))
     return dict(F=Fx, rows=rows, cs=cs, al=Q.alerts(Fx, rows, cs), lm=lm, defQty=dq)
 
 

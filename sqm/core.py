@@ -96,7 +96,11 @@ SCHEMA = {
         F("recQty", "ReceivedQty", 1, "num", ["receivedquantity", "receivingqty", "qty"], mn=0),
         F("inspQty", "InspectedQty", t="num", al=["inspectedquantity", "sampleqty"], mn=0),
         F("iqcDef", "IQCDefectQty", t="num", al=["iqcdefect", "defectqtyiqc", "incomingdefectqty"], mn=0),
-        F("result", "LotResult", 1, "enum", ["result", "disposition", "lotdisposition"], en=["Accepted", "Rejected", "AOD"], syn=LOTRES)]),
+        F("result", "LotResult", 1, "enum", ["result", "disposition", "lotdisposition"], en=["Accepted", "Rejected", "AOD"], syn=LOTRES),
+        # one record per month/site/commodity total (sheet "DPPM and LAR") instead of one record per lot
+        F("ceQty", "CEQty", t="num", mn=0),
+        F("lots", "ReceivingLots", t="num", mn=0),
+        F("rejLots", "RejectLots", t="num", mn=0)]),
     "Defects": dict(key="def", aliases=["defects", "defect", "defectlist", "issues"], fields=[
         F("date", "Date", 1, "date", ["defectdate", "occurrencedate", "detectdate"]),
         F("supplier", "SupplierCode", 1, al=["vendorcode"]),
@@ -535,7 +539,7 @@ def apply_filters(data, f, S, today=None):
     in_r = lambda d: rng["from_"] <= d <= rng["to"]
     part_ok = lambda p: _picked(f, "part", p)
     plant_ok = lambda r: _picked(f, "plant", r.get("plant"))
-    rec = [r for r in data["rec"] if in_r(r["date"]) and r["supplier"] in codes and part_ok(r["part"]) and plant_ok(r) and sqe_ok(r)]
+    rec = [r for r in data["rec"] if in_r(r["date"]) and r["supplier"] in codes and part_ok(r["part"]) and plant_ok(r) and (sqe_ok(r) if r.get("lots") is None else r["supplier"] in with_sqe or sqe_ok(r))]
     de = [r for r in data["def"] if in_r(r["date"]) and r["supplier"] in codes and part_ok(r["part"]) and plant_ok(r) and sqe_ok(r)]
     cases = [c for c in data["cases"] if c["supplier"] in codes and sqe_ok(c) and part_ok(c["part"]) and
              c["issue"] <= rng["to"] and
@@ -551,7 +555,7 @@ def _distinct(arr, fn):
 def filter_options(data):
     rd = data["rec"] + data["def"]
     return dict(name=_distinct(data["suppliers"], lambda s: s["name"]),
-                part=_distinct(rd, lambda r: r["part"]), plant=_distinct(rd, lambda r: r.get("plant", "")),
+                part=_distinct(rd, lambda r: "" if r.get("lots") is not None else r["part"]), plant=_distinct(rd, lambda r: r.get("plant", "")),
                 commodity=_distinct(data["suppliers"], lambda s: s["commodity"]), sqe=_distinct(data["suppliers"] + data["def"] + data["cases"], lambda r: r["sqe"]))
 
 
@@ -634,11 +638,24 @@ def lot_metrics(rec):
     insp = _sum(rec, lambda r: r["inspQty"])
     rq = _sum(rec, lambda r: r["recQty"])
     iqc = _sum(rec, lambda r: r["iqcDef"])
-    lots = len(rec)
-    rej = sum(1 for r in rec if r["result"] == "Rejected")
+    lots = int(_sum(rec, lambda r: 1 if r.get("lots") is None else r["lots"]))
+    rej = int(_sum(rec, lambda r: (r["result"] == "Rejected") if r.get("lots") is None else (r.get("rejLots") or 0)))
     aod = sum(1 for r in rec if r["result"] == "AOD")
+    totals_only = bool(rec) and all(r.get("lots") is not None for r in rec)  # such totals say nothing about AOD
     return dict(recQty=rq, inspQty=insp, iqcDef=iqc, lots=lots, rej=rej, aod=aod, acc=lots - rej - aod, defRate=(iqc / insp * 100) if insp > 0 else None,
-                lotRej=(rej / lots * 100) if lots else None, aodRate=(aod / lots * 100) if lots else None)
+                lotRej=(rej / lots * 100) if lots else None, aodRate=(aod / lots * 100) if lots and not totals_only else None)
+
+
+def from_ce(data):
+    """True when DPPM comes from the CE quantity of the receiving data, not from the defect records."""
+    return any(r.get("ceQty") is not None for r in data["rec"])
+
+
+def defect_qty(data, rec, defs):
+    """Numerator of DPPM."""
+    if from_ce(data):
+        return int(_sum(rec, lambda r: r.get("ceQty") or 0))
+    return _sum(defs, lambda x: x["defQty"])
 
 
 def ppm_of(def_qty, rec_qty):
@@ -682,7 +699,8 @@ def trend_worse(Fx, code):
 
     def mk(a, b):
         ok = lambda r: r["supplier"] == code and a <= r["date"] <= b and _picked(f, "part", r["part"]) and _picked(f, "plant", r.get("plant"))
-        return ppm_of(_sum([x for x in d["def"] if ok(x)], lambda x: x["defQty"]), _sum([x for x in d["rec"] if ok(x)], lambda x: x["recQty"]))
+        rr = [x for x in d["rec"] if ok(x)]
+        return ppm_of(defect_qty(d, rr, [x for x in d["def"] if ok(x)]), _sum(rr, lambda x: x["recQty"]))
 
     cur = mk(add_days(to, -89), to)
     prev = mk(add_days(to, -179), add_days(to, -90))
@@ -698,7 +716,7 @@ def supplier_rows(Fx):
         rec = [r for r in Fx.rec if r["supplier"] == s["code"]]
         de = [r for r in getattr(Fx, "def") if r["supplier"] == s["code"]]
         lm = lot_metrics(rec)
-        def_qty = _sum(de, lambda x: x["defQty"])
+        def_qty = defect_qty(Fx.data, rec, de)
         ppm = ppm_of(def_qty, lm["recQty"])
         cases = [c for c in cs["rows"] if c["supplier"] == s["code"]]
         closed = [c for c in cases if c["status"] == "Closed" and c["due"]]
@@ -795,7 +813,7 @@ def series(Fx, rec=None, de=None):
         rr = [r for r in rec if b["from_"] <= r["date"] <= b["to"]]
         dd = [r for r in de if b["from_"] <= r["date"] <= b["to"]]
         lm = lot_metrics(rr)
-        dq = _sum(dd, lambda x: x["defQty"])
+        dq = defect_qty(Fx.data, rr, dd)
         res.append({**b, **lm, "defQty": dq, "ppm": ppm_of(dq, lm["recQty"])})
     return res
 
@@ -831,7 +849,8 @@ def _monthly_over(Fx, code, n):
         b = end if i == 0 else month_end(a)
         frm = month_start(end) if i == 0 else a
         ok = lambda r: r["supplier"] == code and frm <= r["date"] <= b and _picked(f, "part", r["part"]) and _picked(f, "plant", r.get("plant"))
-        p = ppm_of(_sum([x for x in d["def"] if ok(x)], lambda x: x["defQty"]), _sum([x for x in d["rec"] if ok(x)], lambda x: x["recQty"]))
+        rr = [x for x in d["rec"] if ok(x)]
+        p = ppm_of(defect_qty(d, rr, [x for x in d["def"] if ok(x)]), _sum(rr, lambda x: x["recQty"]))
         if p is not None and p > S["ppmTarget"]:
             count += 1
         elif p is not None:
@@ -852,7 +871,7 @@ def alerts(Fx, rows=None, cs=None):
         out.append(dict(sev=sev, cat=cat, text=text, **extra))
 
     tot = lot_metrics(Fx.rec)
-    all_ppm = ppm_of(_sum(getattr(Fx, "def"), lambda x: x["defQty"]), tot["recQty"])
+    all_ppm = ppm_of(defect_qty(Fx.data, Fx.rec, getattr(Fx, "def")), tot["recQty"])
     if all_ppm is not None and all_ppm > S["ppmTarget"]:
         R("red" if all_ppm > 2 * S["ppmTarget"] else "amber", "KPI", f"Overall PPM {jsround(all_ppm)} is above target {S['ppmTarget']}", page="perf")
     if tot["lotRej"] is not None and tot["lotRej"] > S["lotRejTarget"]:

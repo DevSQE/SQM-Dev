@@ -347,6 +347,10 @@ def rej_cell(v):
     return "-" if v is None else cell(f"{v:.1f}", level(v, ss.S["lotRejTarget"]))
 
 
+def lar_cell(lot_rej):
+    return "-" if lot_rej is None else cell(f"{100 - lot_rej:.2f}", level(lot_rej, ss.S["lotRejTarget"]))
+
+
 def name_cell(r):
     return link(r["code"], r["name"]) + (" " + chip("small sample", "a") if r["small"] else "")
 
@@ -380,15 +384,16 @@ def page_dash():
     if not has_any(F):
         return empty_all()
     S, lm = ss.S, Q.lot_metrics(F.rec)
-    dq = sum(x["defQty"] for x in defs_of(F))
+    dq = Q.defect_qty(F.data, F.rec, defs_of(F))
+    ce = Q.from_ce(F.data)
     ppm = Q.ppm_of(dq, lm["recQty"])
     hi, wd, auds = sum(r["risk"] == "High" for r in rows), sum(r["hasData"] for r in rows), [r for r in rows if r["au"]]
     avg = sum(r["au"]["score"] for r in auds) / len(auds) if auds else None
     html(ui.kgrid(
-        kpi("Overall PPM", n0(ppm), f"Target ≤ {S['ppmTarget']} | {n0(dq)} defect pcs", level(ppm, S["ppmTarget"])),
+        kpi("Overall PPM", n0(ppm), f"Target ≤ {S['ppmTarget']} | {n0(dq)} {'CE' if ce else 'defect'} pcs", level(ppm, S["ppmTarget"])),
         kpi("IQC Defect Rate", fx(lm["defRate"], 2, "%"), f"Target ≤ {S['defRateTarget']}%", level(lm["defRate"], S["defRateTarget"])),
         kpi("Lot Rejection Rate", fx(lm["lotRej"], 1, "%"), f"{lm['rej']} of {lm['lots']} lots | target ≤ {S['lotRejTarget']}%", level(lm["lotRej"], S["lotRejTarget"])),
-        kpi("AOD Lots", fx(lm["aodRate"], 1, "%"), f"{lm['aod']} lots accepted on deviation"),
+        kpi("AOD Lots", fx(lm["aodRate"], 1, "%"), "not in the receiving data" if ce else f"{lm['aod']} lots accepted on deviation"),
         kpi("Open 8D / SCAR", cs["open"], f"{cs['dueSoon']} due within {S['dueSoonDays']} days", ("a" if cs["dueSoon"] else "g") if cs["open"] else "x", "go:cases"),
         kpi("Overdue 8D", cs["overdue"], "Past response due date", ("r" if cs["overdue"] else "g") if cs["total"] else "x", "go:cases"),
         kpi("8D On-time Closure", fx(cs["onTimeRate"], 0, "%"), f"Target ≥ {S['onTimeTarget']}% | n={cs['onTimeN']}", level(cs["onTimeRate"], S["onTimeTarget"], True)),
@@ -396,7 +401,7 @@ def page_dash():
         kpi("Avg Audit Score", fx(avg, 0), f"{len(auds)} suppliers audited | pass ≥ {S['auditPass']}", "x" if avg is None else "g" if avg >= S["auditPass"] else "a" if avg >= S["auditCond"] else "r")), "dash_kpi")
     s, lab = Q.series(F), [b["label"] for b in Q.series(F)]
     a, b = st.columns(2)
-    with a, ui.widget_card("ppm", "PPM Trend", f"PPM = defect pcs / received pcs x 1,000,000 | {period(F)}", f"Red dashed line = target {S['ppmTarget']} PPM. Periods without receiving are blank."):
+    with a, ui.widget_card("ppm", "PPM Trend", f"PPM = {'CE' if ce else 'defect'} pcs / received pcs x 1,000,000 | {period(F)}", f"Red dashed line = target {S['ppmTarget']} PPM. Periods without receiving are blank."):
         ui.ppm_chart("c_ppm", lab, [r0(x["ppm"]) for x in s], S["ppmTarget"])
     with b, ui.widget_card("dr", "IQC Defect Rate and Lot Rejection Rate", "Percent (%) by period", "Defect rate = IQC defects / inspected qty. Lot rejection = rejected lots / lots received."):
         ui.chart("c_dr", lab, [dict(name="IQC defect rate %", color=C["navy2"], data=[None if x["defRate"] is None else round(x["defRate"], 2) for x in s], fmt=lambda v: f"{v:.2f}"),
@@ -440,57 +445,79 @@ def page_alerts():
 
 
 # ----------------------------------------------------------------------------- Quality Performance
-def dppm_card(F, rows):
+def rate_card(F, rows, lar=False):
+    """DPPM (or LAR) per period, by commodity and supplier."""
     groups = {}
     for r in rows:
         if r["hasData"]:
             groups.setdefault(r["commodity"] or "(No commodity)", []).append(r)
+    S, ce = ss.S, Q.from_ce(F.data)
+    pick = (lambda m: None if m["lotRej"] is None else 100 - m["lotRej"]) if lar else (lambda m: m["ppm"])
+    show = (lambda v: "-" if v is None else cell(f"{v:.2f}", level(100 - v, S["lotRejTarget"]))) if lar else ppm_cell
+    raw = (lambda v: fx(v, 2)) if lar else r0
 
-    def ppm_line(codes):
-        s = Q.series(F, [x for x in F.rec if x["supplier"] in codes], [x for x in defs_of(F) if x["supplier"] in codes])
-        return s, Q.ppm_of(sum(b["defQty"] for b in s), sum(b["recQty"] for b in s))
-    tot, _ = ppm_line({r["code"] for r in rows})
-    keep = [i for i, b in enumerate(tot) if b["ppm"] is not None]  # periods without receiving are hidden
+    def line(codes):
+        rec = [x for x in F.rec if x["supplier"] in codes]
+        de = [x for x in defs_of(F) if x["supplier"] in codes]
+        total = Q.lot_metrics(rec)
+        total["ppm"] = Q.ppm_of(Q.defect_qty(F.data, rec, de), total["recQty"])
+        return Q.series(F, rec, de), pick(total)
+    tot, _ = line({r["code"] for r in rows})
+    keep = [i for i, b in enumerate(tot) if pick(b) is not None]  # periods without receiving are hidden
     heads, body, exp = ["Commodity / Supplier", *[tot[i]["label"] for i in keep], "Period"], [], []
 
     def add(label, text, codes):
-        s, p = ppm_line(codes)
-        body.append([label, *[ppm_cell(s[i]["ppm"]) for i in keep], f"<b>{ppm_cell(p)}</b>"])
-        exp.append([text, *[r0(s[i]["ppm"]) for i in keep], r0(p)])
+        s, p = line(codes)
+        body.append([label, *[show(pick(s[i])) for i in keep], f"<b>{show(p)}</b>"])
+        exp.append([text, *[raw(pick(s[i])) for i in keep], raw(p)])
     add("<b>All suppliers</b>", "All suppliers", {r["code"] for r in rows})
     for g in sorted(groups):
         add(f"<b>{esc(g)}</b>", g, {r["code"] for r in groups[g]})
         for r in groups[g]:
             add(f'<span class="ind">{esc(r["name"])}</span>', r["name"], {r["code"]})
-    legend = '<span class="cell g">≤ target</span> <span class="cell a">≤ 2x target</span> <span class="cell r">&gt; 2x target</span> <span class="na">-</span> no receiving'
-    ui.static(ui.card("DPPM by Commodity and Supplier", f"PPM per period | colors vs target {ss.S['ppmTarget']} | periods with no receiving are hidden", table(heads, body, range(1, len(heads)), "dppm") + note(legend)))
+    if lar:
+        title, sub, legend = "LAR by Commodity and Supplier", f"Lot acceptance rate % per period | target ≥ {100 - S['lotRejTarget']:g}%", '<span class="cell g">≥ target</span> <span class="cell a">rejection ≤ 2x target</span> <span class="cell r">below that</span> <span class="na">-</span> no receiving lots'
+    else:
+        title, sub, legend = "DPPM by Commodity and Supplier", f"{'CE qty / Receiving qty' if ce else 'PPM'} per period | colors vs target {S['ppmTarget']}", '<span class="cell g">≤ target</span> <span class="cell a">≤ 2x target</span> <span class="cell r">&gt; 2x target</span> <span class="na">-</span> no receiving'
+    ui.static(ui.card(title, sub + " | periods with no receiving are hidden", table(heads, body, range(1, len(heads)), "dppm") + note(legend)))
 
 
 def page_perf():
     F, rows, cs, al = context()
     if not has_any(F):
         return empty_all()
-    S, s, vis = ss.S, Q.series(F), [r for r in rows if r["hasData"]]
+    # with the "DPPM and LAR" sheet, this page is about the suppliers that have receiving data there
+    S, s, vis = ss.S, Q.series(F), [r for r in rows if (r["lm"]["lots"] or r["lm"]["recQty"] if Q.from_ce(F.data) else r["hasData"])]
     cnt = {g: sum(r["grade"] == g for r in vis) for g in "ABCD"}
     above = sum(r["ppm"] is not None and r["ppm"] > S["ppmTarget"] for r in vis)
     sub = dict(A=f"score ≥ {S['gradeA']}", B=f"score ≥ {S['gradeB']}", C=f"score ≥ {S['gradeC']}", D=f"score < {S['gradeC']}")
-    ui.static(ui.kgrid(kpi("Suppliers in scope", len(vis), "with data in period"), kpi("Above PPM target", above, f"target {S['ppmTarget']} PPM", ("a" if above else "g") if vis else "x"),
+    ce, lm = Q.from_ce(F.data), Q.lot_metrics(F.rec)
+    ppm = Q.ppm_of(Q.defect_qty(F.data, F.rec, defs_of(F)), lm["recQty"])
+    lar = None if lm["lotRej"] is None else 100 - lm["lotRej"]
+    qty_name, dp = "CE qty" if ce else "Defect pcs", "DPPM" if ce else "PPM"
+    ui.static(ui.kgrid(kpi("DPPM", n0(ppm), f"{'CE qty / Receiving qty' if ce else 'defect pcs / received pcs'} | target ≤ {S['ppmTarget']}", level(ppm, S["ppmTarget"])),
+                       kpi("LAR", fx(lar, 2, "%"), f"{lm['lots'] - lm['rej']:,} of {lm['lots']:,} lots accepted | target ≥ {100 - S['lotRejTarget']:g}%", level(lm["lotRej"], S["lotRejTarget"])),
+                       kpi("Suppliers in scope", len(vis), "with data in period"), kpi(f"Above {dp} target", above, f"target {S['ppmTarget']} {dp}", ("a" if above else "g") if vis else "x"),
                        *[kpi("Grade " + g, cnt[g], sub[g], "r" if g == "D" and cnt[g] else "a" if g == "C" and cnt[g] else "g" if vis else "x") for g in "ABCD"],
                        kpi("No score", sum(r["score"] is None for r in vis), "insufficient data")))
-    with ui.widget_card("combo", "Defect Quantity and PPM", f"Bars: defect pcs (left axis) | Line: PPM (right axis) | {period(F)}", f"Red dashed line = PPM target {S['ppmTarget']} (right axis)."):
-        ui.chart("c_combo", [b["label"] for b in s], [dict(name="Defect qty (pcs)", type="bar", color=C["blue2"], data=[b["defQty"] for b in s]), dict(name="PPM", axis=2, color=C["navy"], data=[r0(b["ppm"]) for b in s])],
-                 unit="Defect qty (pcs)", unit2="PPM", target=S["ppmTarget"], target_axis=2, target_label=f"PPM target {S['ppmTarget']}", height=300)
-    dppm_card(F, rows)
+    with ui.widget_card("combo", f"{qty_name} and {dp}", f"Bars: {qty_name} (left axis) | Line: {dp} (right axis) | {period(F)}", f"Red dashed line = {dp} target {S['ppmTarget']} (right axis)."):
+        ui.chart("c_combo", [b["label"] for b in s], [dict(name=f"{qty_name}", type="bar", color=C["blue2"], data=[None if ce and not (b["lots"] or b["recQty"]) else b["defQty"] for b in s], fmt=(lambda v: "") if ce else n0), dict(name=dp, axis=2, color=C["navy"], data=[r0(b["ppm"]) for b in s])],
+                 unit=qty_name, unit2=dp, target=S["ppmTarget"], target_axis=2, target_label=f"{dp} target {S['ppmTarget']}", height=300)
+    lars = [None if b["lotRej"] is None else round(100 - b["lotRej"], 2) for b in s]
+    with ui.widget_card("lar", "LAR Trend", f"LAR = accepted lots / receiving lots | {period(F)}", f"Red dashed line = LAR target {100 - S['lotRejTarget']:g}%. Periods without receiving are blank."):
+        ui.chart("c_lar", [b["label"] for b in s], [dict(name="LAR %", color=C["navy2"], data=lars, fmt=lambda v: f"{v:.2f}")], unit="LAR %", target=100 - S["lotRejTarget"], target_label=f"Target {100 - S['lotRejTarget']:g}%", height=260)
+    rate_card(F, vis)
+    rate_card(F, vis, lar=True)
     low = lambda v: -1 if v is None else v
-    by = dict(name=lambda r: r["name"].lower(), qty=lambda r: r["lm"]["recQty"], defects=lambda r: r["defQty"], ppm=lambda r: low(r["ppm"]), lot=lambda r: low(r["lm"]["lotRej"]), d8=lambda r: low(r["onTime"]),
+    by = dict(name=lambda r: r["name"].lower(), qty=lambda r: r["lm"]["recQty"], defects=lambda r: r["defQty"], ppm=lambda r: low(r["ppm"]), lot=lambda r: low(r["lm"]["lotRej"]), lots=lambda r: r["lm"]["lots"], rej=lambda r: r["lm"]["rej"], lar=lambda r: -1 if r["lm"]["lotRej"] is None else 100 - r["lm"]["lotRej"], d8=lambda r: low(r["onTime"]),
               audit=lambda r: r["au"]["score"] if r["au"] else -1, score=lambda r: 1e9 if r["score"] is None else r["score"])
     ranked = sorted(vis, key=by[ss.perf["sort"]], reverse=ss.perf["dir"] < 0)
     ytd = "Receiving YTD (pcs)" if ss.flt["range"] == "year" else "Receiving (pcs, period)"
     au_cell = lambda r: cell(r["au"]["score"], ui.result_cls(r["auRes"])) if r["au"] else "-"
-    html(ui.card("Supplier Ranking", f"Click a column header to sort | grade A-D from scorecard, PPM band from PPM only (A ≤ {S['bandA']}, B ≤ {S['bandB']}, C ≤ {S['bandC']})", table(
-        ["Rank", ("Supplier", "name"), (ytd, "qty"), ("Defect pcs", "defects"), ("PPM", "ppm"), "PPM band", ("Lot rej %", "lot"), ("8D on-time %", "d8"), ("Audit", "audit"), ("Score", "score"), "Grade", "Risk"],
-        [[i, name_cell(r), n0(r["lm"]["recQty"]), n0(r["defQty"]), ppm_cell(r["ppm"]), ui.grade_chip(r["band"]), rej_cell(r["lm"]["lotRej"]), "-" if r["onTime"] is None else cell(f"{r['onTime']:.0f}", level(r["onTime"], S["onTimeTarget"], True)), au_cell(r),
-          f"<b>{n0(r['score'])}</b>", ui.grade_chip(r["grade"]), ui.risk_chip(r["risk"])] for i, r in enumerate(ranked, 1)], (0, 2, 3, 4, 6, 7, 8, 9))), "perf_rank")
+    html(ui.card("Supplier Ranking", f"Click a column header to sort | grade A-D from scorecard, {dp} band from {dp} only (A ≤ {S['bandA']}, B ≤ {S['bandB']}, C ≤ {S['bandC']})", table(
+        ["Rank", ("Supplier", "name"), (ytd, "qty"), (qty_name, "defects"), (dp, "ppm"), f"{dp} band", ("Lots", "lots"), ("Reject lots", "rej"), ("LAR %", "lar"), ("8D on-time %", "d8"), ("Audit", "audit"), ("Score", "score"), "Grade", "Risk"],
+        [[i, name_cell(r), n0(r["lm"]["recQty"]), n0(r["defQty"]), ppm_cell(r["ppm"]), ui.grade_chip(r["band"]), n0(r["lm"]["lots"]), n0(r["lm"]["rej"]), lar_cell(r["lm"]["lotRej"]), "-" if r["onTime"] is None else cell(f"{r['onTime']:.0f}", level(r["onTime"], S["onTimeTarget"], True)), au_cell(r),
+          f"<b>{n0(r['score'])}</b>", ui.grade_chip(r["grade"]), ui.risk_chip(r["risk"])] for i, r in enumerate(ranked, 1)], (0, 2, 3, 4, 6, 7, 8, 9, 10, 11))), "perf_rank")
     sc = lambda v: '<span class="na">n/a</span>' if v is None else cell(n0(v), "g" if v >= 90 else "a" if v >= 70 else "r")
     html(ui.card("Supplier Scorecard Components", "Component score 0-100 (100 = on target). Weights are editable in Data &amp; Settings; missing components are excluded and weights renormalized.", table(
         ["Supplier", f"PPM score ({S['wPpm']}%)", f"Lot rejection score ({S['wLot']}%)", f"8D on-time score ({S['w8d']}%)", f"Audit score ({S['wAudit']}%)", "Total", "Grade"],
@@ -499,8 +526,8 @@ def page_perf():
     html(ui.card("Supplier Audit Performance", f"Latest audit up to {F.range['to']} | pass ≥ {S['auditPass']}, conditional ≥ {S['auditCond']}", table(["Supplier", "Last audit", "Type", "Score", "Result", "Major NC", "Minor NC", "Next audit"],
          [[link(r["code"], r["name"]), r["au"]["date"], esc(r["au"]["type"] or "-"), au_cell(r), chip(r["auRes"], ui.result_cls(r["auRes"])), n0(r["au"]["majorNC"] or 0), n0(r["au"]["minorNC"] or 0), late(r["au"]["next"])]
           for r in sorted([r for r in vis if r["au"]], key=lambda r: r["au"]["score"])], (3, 5, 6))), "perf_audit")
-    set_export("supplier_ranking", ["Rank", "Supplier", "Code", ytd, "Defect pcs", "PPM", "PPM band", "Lot rejection %", "8D on-time %", "Audit score", "Score", "Grade", "Risk"],
-               [[i, r["name"], r["code"], r["lm"]["recQty"], r["defQty"], r0(r["ppm"]), r["band"], fx(r["lm"]["lotRej"]), fx(r["onTime"], 0), r["au"]["score"] if r["au"] else "", r0(r["score"]), r["grade"], r["risk"]] for i, r in enumerate(ranked, 1)])
+    set_export("supplier_ranking", ["Rank", "Supplier", "Code", ytd, qty_name, dp, f"{dp} band", "Receiving lots", "Reject lots", "LAR %", "8D on-time %", "Audit score", "Score", "Grade", "Risk"],
+               [[i, r["name"], r["code"], r["lm"]["recQty"], r["defQty"], r0(r["ppm"]), r["band"], r["lm"]["lots"], r["lm"]["rej"], "" if r["lm"]["lotRej"] is None else round(100 - r["lm"]["lotRej"], 2), fx(r["onTime"], 0), r["au"]["score"] if r["au"] else "", r0(r["score"]), r["grade"], r["risk"]] for i, r in enumerate(ranked, 1)])
 
 
 # ----------------------------------------------------------------------------- SCAR
@@ -649,7 +676,7 @@ def page_issues():
     top = p["rows"][0] if p["rows"] else None
     ui.static(ui.kgrid(kpi("Total defect pcs", n0(p["total"]), f"{n0(len(defs))} defect records"), kpi("Largest contributor", top["label"] if top else "-", f"{top['pct']:.1f}% of defects" if top else "", "x" if not top else "r" if top["pct"] >= 40 else "a" if top["pct"] >= 25 else "x"),
                        kpi("Top 5 share", f"{p['top5Share']:.0f}%" if top else "-", f"{p['n80']} {dn}(s) = 80% of defects"), kpi("Accepted lots", lm["acc"], f"of {lm['lots']} lots", "g"),
-                       kpi("Rejected lots", lm["rej"], fx(lm["lotRej"], 1, "%"), "r" if lm["rej"] else "g"), kpi("AOD lots", lm["aod"], fx(lm["aodRate"], 1, "%"), "a" if lm["aod"] else "g")))
+                       kpi("Rejected lots", lm["rej"], fx(lm["lotRej"], 1, "%"), "r" if lm["rej"] else "g"), kpi("AOD lots", "-" if lm["aodRate"] is None else lm["aod"], fx(lm["aodRate"], 1, "%"), "a" if lm["aod"] else "g")))
 
     def pick(i):
         I.update(drill=(dim, p["rows"][i]["label"]), pg=0, sel="", v=I["v"] + 1)  # new chart key: the next click counts again

@@ -45,19 +45,28 @@ def read_workbook(file_like):
     wb = load_workbook(io.BytesIO(raw), data_only=True)
     rows, ignored = {}, []
     # The SCAR form is recognised by its columns, not by sheet names (its sheet "SCAR" is also a template sheet name).
-    scar = issue = None
+    scar = issue = receiving = None
     for ws in wb.worksheets:
         head = list(ws.iter_rows(max_row=20, values_only=True))
         if scar is None and scar_form.find_header(head) is not None:
             scar = ws
         elif issue is None and scar_form.find_header(head, scar_form.ISSUE_NEEDED) is not None:
             issue = ws
-    if scar or issue:
+        elif receiving is None and scar_form.find_header(head, scar_form.RECEIVING_NEEDED) is not None:
+            receiving = ws
+    if scar or issue or receiving:
         book, errors, warnings = dict(Suppliers=[], Cases=[]), [], []
         if scar:
             book, errors, warnings = scar_form.convert(list(scar.iter_rows(values_only=True)), scar.title, own_defects=issue is None)
         if issue:
             e, w = scar_form.convert_issues(list(issue.iter_rows(values_only=True)), issue.title, book)
+            errors, warnings = errors + e, warnings + w
+        if receiving:
+            year = _data_year(wb, book)
+            if year:
+                e, w = scar_form.convert_receiving(list(receiving.iter_rows(values_only=True)), receiving.title, book, year)
+            else:
+                e, w = [dict(sheet=receiving.title, row=0, msg="No date in the file tells which year the months belong to: sheet not read")], []
             errors, warnings = errors + e, warnings + w
         return dict(rows={k: v for k, v in book.items() if v}, photos={}, ignored=[], errors=errors, warnings=warnings)
     for ws in wb.worksheets:
@@ -68,6 +77,20 @@ def read_workbook(file_like):
             ignored.append(ws.title)
     photos = _extract_photos(raw, wb)
     return dict(rows=rows, photos=photos, ignored=ignored, errors=[], warnings=[])
+
+
+def _data_year(wb, book):
+    """Year of the latest date on the CE sheet (Transaction Date), else of the defect and case records."""
+    for ws in wb.worksheets:
+        head = next(ws.iter_rows(max_row=1, values_only=True), ())
+        if "Transaction Date" in head:
+            i = head.index("Transaction Date")
+            years = [r[i].year for r in ws.iter_rows(min_row=2, values_only=True) if len(r) > i and isinstance(r[i], dt.datetime)]
+            if years:
+                return max(years)
+    dates = [r.get("Date") or r.get("IssueDate") or "" for k in ("Defects", "Cases") for r in book.get(k, [])]
+    years = [int(d[:4]) for d in dates if d[:4].isdigit()]
+    return max(years) if years else None
 
 
 def _extract_photos(raw, wb):

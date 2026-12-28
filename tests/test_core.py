@@ -142,6 +142,28 @@ def test_sqe_filter():
     assert len(fx(d).cases) == 4 and Q.responsible_sqes(d, "A") == "An (1), Binh (1)"
 
 
+def test_dppm_lar_sheet():
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "DPPM and LAR"
+    ws.append([None] * 6 + ["=SUBTOTAL(9,G3:G4)"])
+    ws.append(["Month", "Site", "Commd.", "Supplier", "Common Name", "COO", "Receiving qty.", "CE qty.", "Receiving lot", "Reject lot"])
+    ws.append(["JAN", "P1", "PCBA", "Alpha", "A", "VN", 1000, 2, 10, 1])
+    ws.append(["JAN", "P1", "PCBA", "Alpha", "A", "VN", 3000, 2, 30, 0])
+    ce = wb.create_sheet("CE")
+    ce.append(["Supplier", "Transaction Date"])
+    ce.append(["Alpha", dt.datetime(2026, 1, 8)])
+    f = io.BytesIO()
+    wb.save(f)
+    b = X.read_workbook(io.BytesIO(f.getvalue()))
+    r = Q.import_workbook(b["rows"], None, "replace", T)
+    assert not r["errors"] and not b["errors"] and r["counts"] == {"suppliers": 1, "rec": 2}, (r, b)
+    d = r["data"]
+    m = Q.lot_metrics(d["rec"])
+    assert (m["lots"], m["rej"], m["lotRej"], m["aodRate"], m["defRate"]) == (40, 1, 2.5, None, None)
+    assert d["rec"][0]["date"] == "2026-01-01" and Q.ppm_of(Q.defect_qty(d, d["rec"], d["def"]), m["recQty"]) == 1000
+
+
 def test_scar_form():
     D = lambda s: dt.datetime.fromisoformat(s)
     assert [scar_form.defect_rate(v) for v in ("25% (5/20)", "1/10 (10%)", "73.6% (12,000/16,304)", "5pcs", 1, D("2026-01-05"), "20% (1/5) & 40% (10/25)", "5-6 pcs/Shift", "100%(5%)")] == \

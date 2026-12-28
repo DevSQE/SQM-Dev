@@ -12,6 +12,8 @@ from .core import norm_key
 
 NEEDED = ("SCAR No.", "Vendor Code", "Vendor Name", "Start time", "Occurrence Date", "Defect Category", "Defect Rate", "Part Number", "Final status")
 ISSUE_NEEDED = ("Date", "PIC", "Defect Mode", "Problem Description", "Part No.", "Defect Qty", "Supplier")
+RECEIVING_NEEDED = ("Month", "Site", "Supplier", "Receiving qty.", "CE qty.", "Receiving lot", "Reject lot")
+MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 CATEGORY = {"wrongpart": "Wrong Part / Mix-up", "appearance": "Appearance", "dimension": "Dimension", "function": "Function", "wrongpartmixup": "Wrong Part / Mix-up", "multidefects": "Multi Defects", "wrongdesign": "Wrong Design / Version", "wrongversion": "Wrong Design / Version",
             "statorversionwrong": "Wrong Design / Version", "appearanceanddimension": "Multi Defects", "dimensionandappearance": "Multi Defects"}
 NOT_A_DEFECT = {"overdue"}
@@ -193,4 +195,58 @@ def convert_issues(rows, sheet, book):
     renamed = [f"{a} = {b}" for a, b in matched.items() if a != b]
     if renamed:
         head.append(f"PIC names matched to the SCAR sheet: {'; '.join(renamed)}")
+    return errors, [dict(sheet=sheet, row=0, msg=m) for m in head] + warnings
+
+
+def convert_receiving(rows, sheet, book, year):
+    """Adds the monthly totals of the sheet "DPPM and LAR" to book as receiving records -> (errors, warnings).
+    The sheet names the month only, so the caller gives the year."""
+    h = find_header(rows, RECEIVING_NEEDED)
+    col = {}
+    for i, c in enumerate(rows[h]):
+        col.setdefault(norm_key(c), i)
+    name_key = lambda s: re.sub(r"[\W_]+", "", re.sub(r"\[\d+\]$", "", s).lower())
+    codes, commodity, cases_of = {}, {}, Counter(c["SupplierCode"] for c in book["Cases"])
+    for s in book["Suppliers"]:
+        codes.setdefault(name_key(s["SupplierName"]), []).append(s["SupplierCode"])
+    by_code = {s["SupplierCode"]: s for s in book["Suppliers"]}
+    errors, warnings, out, new, seen, over = [], [], [], {}, Counter(), []
+    for n, r in enumerate(rows[h + 1:], start=h + 2):
+        g = lambda name: r[col[norm_key(name)]] if norm_key(name) in col and col[norm_key(name)] < len(r) else None
+        month, supplier = _text(g("Month")).lower()[:3], re.sub(r"\s+", " ", _text(g("Supplier")))
+        if not month and not supplier:
+            continue
+        qty = [g(x) for x in ("Receiving qty.", "CE qty.", "Receiving lot", "Reject lot")]
+        bad = ("Month is not JAN..DEC" if month not in MONTHS else "Supplier is empty" if not supplier else
+               "A quantity is blank or not a number" if not all(isinstance(v, (int, float)) and v >= 0 for v in qty) else
+               "Reject lot is larger than Receiving lot" if qty[3] > qty[2] else None)
+        if bad:
+            errors.append(dict(sheet=sheet, row=n, msg=bad))
+            continue
+        found = codes.get(name_key(supplier), [])
+        if found:
+            code = max(found, key=lambda c: cases_of[c])
+            if not by_code[code].get("Commodity"):  # known from Issue Tracking only
+                by_code[code]["Commodity"] = _text(g("Commd."))
+        else:
+            code = supplier
+            new[code] = dict(SupplierCode=code, SupplierName=supplier, Commodity=_text(g("Commd.")))
+        site, commd = _text(g("Site")), _text(g("Commd."))
+        lot = f"{month.upper()} {site} {commd}"
+        seen[code, lot] += 1
+        if seen[code, lot] > 1:
+            lot += f" #{seen[code, lot]}"
+        if qty[1] > qty[0]:
+            over.append(n)
+        out.append({"Date": f"{year}-{MONTHS.index(month) + 1:02d}-01", "SupplierCode": code, "PartNumber": "-", "Plant": site, "ProductCategory": commd, "LotNumber": lot,
+                    "ReceivedQty": qty[0], "InspectedQty": 0, "IQCDefectQty": 0, "LotResult": "Rejected" if qty[3] else "Accepted",
+                    "CEQty": qty[1], "ReceivingLots": qty[2], "RejectLots": qty[3], "__row__": n})
+    book["Receiving"] = out
+    book["Suppliers"] += new.values()
+    head = [f"{len(out)} monthly receiving totals read from sheet {sheet}: DPPM = CE qty / Receiving qty, LAR = accepted lots / Receiving lots.",
+            f"Sheet {sheet} names the month only: the year {year} is taken from the dates elsewhere in the file."]
+    if new:
+        head.append(f"{len(new)} supplier(s) of sheet {sheet} are not on the SCAR sheet, their name is used as code: {', '.join(new)}")
+    if over:
+        head.append(f"CE qty is larger than Receiving qty on row(s) {', '.join(map(str, over))} (kept as in the file)")
     return errors, [dict(sheet=sheet, row=0, msg=m) for m in head] + warnings
